@@ -191,7 +191,7 @@ export default async function AgendarPublico({ params, searchParams }: { params:
               ) : (
                 <>
                   <h2 className="text-lg font-semibold">Seus dados</h2>
-                  <p className="-mt-2 text-sm text-muted">Com eles você confirma, remarca ou cancela pelo seu portal. Já tem conta? <Link className="font-semibold text-primary" href={`/entrar?next=${encodeURIComponent(keep({ servico: service.id, horario: chosen.toISOString() }))}`}>Entrar</Link></p>
+                  <p className="-mt-2 text-sm text-muted">Para agendar, criamos sua conta de cliente com estes dados: com ela você confirma, remarca ou cancela pelo seu portal. Já tem conta? <Link className="font-semibold text-primary" href={`/entrar?next=${encodeURIComponent(keep({ servico: service.id, horario: chosen.toISOString() }))}`}>Entrar</Link></p>
                   <Field label="Nome completo" htmlFor="name"><Input id="name" name="name" autoComplete="name" required /></Field>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="E-mail" htmlFor="email"><Input id="email" name="email" type="email" autoComplete="email" required /></Field>

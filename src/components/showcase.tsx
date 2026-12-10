@@ -38,6 +38,7 @@ export async function Showcase({ sp, basePath }: { sp: SearchParams; basePath: s
               <p className="text-sm font-semibold text-accent">Saúde, jurídico, esporte, educação e muito mais</p>
               <h1 className="mt-3 max-w-3xl text-4xl font-semibold leading-[1.1] sm:text-5xl xl:text-6xl">Encontre quem cuida de você e agende em poucos toques</h1>
               <p className="mt-4 max-w-2xl text-lg text-muted">Profissionais com registro verificado, horários reais e confirmação na hora.</p>
+              <p className="mt-2 max-w-2xl text-sm text-muted">Busque, compare e veja horários livres sem criar conta. Ela só é pedida na hora de agendar ou para atender como profissional.</p>
             </div>
             <ol className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
               {[
