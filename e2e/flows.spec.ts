@@ -212,6 +212,28 @@ test("profissional logado vai direto para a própria área; vitrine só pelo úl
   await expect(page.getByRole("link", { name: "Carlos Mendes" })).toBeVisible();
 });
 
+test("plataforma aberta: visitante busca, vê perfil e horários sem conta; conta só para agendar ou atender", async ({ page }) => {
+  await page.goto("/?q=ansiedade");
+  await expect(page.getByText(/sem criar conta/)).toBeVisible();
+  await page.getByRole("link", { name: "Ana Ribeiro" }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Ana Ribeiro" })).toBeVisible();
+  await page.getByRole("link", { name: "Agendar" }).first().click();
+  // Horários livres aparecem sem login.
+  await expect(page.locator('input[name="horario"]').first()).toBeAttached();
+  expect(new URL(page.url()).pathname.startsWith("/entrar")).toBe(false);
+  await page.goto("/explorar");
+  expect(new URL(page.url()).pathname).toBe("/explorar");
+
+  // Cabeçalho oferece as duas contas: cliente e profissional.
+  await page.goto("/");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Criar conta", exact: true })).toHaveAttribute("href", "/cadastro/cliente");
+  // Áreas de conta continuam exigindo login.
+  for (const area of ["/minha-conta", "/app"]) {
+    await page.goto(area);
+    await expect(page).toHaveURL(/\/entrar/);
+  }
+});
+
 test("visitante continua vendo a vitrine na página inicial", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Encontre quem cuida de você/ })).toBeVisible();

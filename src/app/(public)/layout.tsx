@@ -20,6 +20,7 @@ export default async function PublicLayout({ children }: { children: React.React
             ) : (
               <>
                 <Link href="/entrar" className="inline-flex min-h-11 items-center rounded-xl px-3 font-semibold text-primary hover:bg-surface">Entrar</Link>
+                <Link href="/cadastro/cliente" className="inline-flex min-h-11 items-center whitespace-nowrap rounded-xl px-3 font-semibold text-primary hover:bg-surface">Criar conta</Link>
                 <span className="hidden sm:block"><ButtonLink href="/cadastro" className="whitespace-nowrap">Sou profissional</ButtonLink></span>
               </>
             )}
@@ -33,6 +34,7 @@ export default async function PublicLayout({ children }: { children: React.React
           <nav className="flex flex-wrap gap-x-4 gap-y-2">
             <Link href="/explorar" className="hover:text-ink">Explorar no globo</Link>
             <Link href="/baixar" className="hover:text-ink">Baixar o app</Link>
+            <Link href="/cadastro/cliente" className="hover:text-ink">Criar conta para agendar</Link>
             <Link href="/cadastro" className="hover:text-ink">Para profissionais</Link>
             <Link href="/termos" className="hover:text-ink">Termos de uso</Link>
             <Link href="/privacidade" className="hover:text-ink">Privacidade</Link>

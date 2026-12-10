@@ -29,6 +29,13 @@ Só existem com `npm run db:seed:demo`. Em produção o seed (`npm run db:seed`)
 | Paciente | `maria@exemplo.com` | `/minha-conta` |
 | Admin da plataforma | `admin@concord.dev` | `/admin/perfis` |
 
+## Acesso
+
+A plataforma é aberta: qualquer pessoa busca, compara, vê perfis, avaliações e horários livres (inclusive no mapa e no globo) **sem criar conta**. A conta só é pedida para:
+
+- **Prestar serviço** como profissional (Acesso 1, `/cadastro`) → app do profissional em `/app`.
+- **Contratar** como cliente, paciente, aluno etc. (Acesso 2, `/cadastro/cliente`, ou criada no último passo do agendamento) → portal em `/minha-conta`.
+
 ## As 4 interfaces
 
 - **Vitrine pública** (`/`, `/p/[slug]`): busca por serviço, cidade, categoria, modalidade, preço e disponibilidade; página do profissional com selo de registro verificado, serviços, avaliações e horários livres; agendamento da 1ª consulta em 3 passos com pré-cadastro, formulário prévio do perfil e consentimento LGPD.
