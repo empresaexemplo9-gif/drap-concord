@@ -3,10 +3,11 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { createSession, getImpersonator, hashPassword, requireUser, revokeSessions, verifyPassword } from "@/lib/auth";
+import { createSession, getImpersonator, getUser, hashPassword, requireUser, revokeSessions, verifyPassword } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { clientIp, failures, rateLimit } from "@/lib/ratelimit";
-import { completeReset, passwordProblem, requestPasswordReset } from "@/lib/password";
+import { completeReset, passwordProblem } from "@/lib/password";
+import { openPasswordTicket, setOwnPassword } from "@/lib/tickets";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
 
@@ -36,15 +37,30 @@ export async function changePassword(form: FormData) {
   redirect(`${back}?ok=senha#senha`);
 }
 
-/** "Esqueci minha senha": a resposta é sempre a mesma, exista ou não a conta. */
-export async function forgotPassword(form: FormData) {
+/** "Esqueci minha senha": abre um chamado para os admins. A resposta é sempre a mesma, exista ou não a conta. */
+export async function openTicket(form: FormData) {
   const email = str(form, "email").trim().toLowerCase();
   const ip = clientIp(await headers());
-  if (!(await rateLimit(`reset-ip:${ip}`, 8, 60 * 60_000)) || !(await rateLimit(`reset:${email}`, 3, 60 * 60_000))) {
+  if (!(await rateLimit(`ticket-ip:${ip}`, 6, 60 * 60_000)) || !(await rateLimit(`ticket:${email}`, 3, 60 * 60_000))) {
     redirect(`/recuperar-senha?erro=${encodeURIComponent("Muitos pedidos. Aguarde um pouco e tente de novo.")}`);
   }
-  const { sent } = await requestPasswordReset(email);
-  redirect(`/recuperar-senha?${sent ? "enviado=1" : "indisponivel=1"}`);
+  const res = await openPasswordTicket(email, str(form, "name"));
+  if (!res.ok) redirect(`/recuperar-senha?erro=${encodeURIComponent(res.error)}`);
+  redirect("/recuperar-senha?aberto=1");
+}
+
+/** Depois de entrar com a senha de uso único: cria a senha definitiva. */
+export async function definePassword(form: FormData) {
+  const user = await getUser();
+  if (!user) redirect("/entrar");
+  if (!user.mustChangePassword || (await getImpersonator())) redirect("/");
+  const password = str(form, "password");
+  const back = (msg: string): never => redirect(`/definir-senha?erro=${encodeURIComponent(msg)}`);
+  if (password !== str(form, "confirm")) back("A confirmação não é igual à nova senha.");
+  const res = await setOwnPassword(user.id, password);
+  if (!res.ok) back(res.error);
+  await revokeSessions(user.id, true);
+  redirect(`${user.role === "CLIENT" ? "/minha-conta" : user.role === "PLATFORM_ADMIN" ? "/admin" : user.professional ? "/app" : "/onboarding"}?senha=ok`);
 }
 
 export async function resetPassword(form: FormData) {

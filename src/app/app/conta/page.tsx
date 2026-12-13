@@ -8,7 +8,7 @@ import { changePassword } from "@/app/account-actions";
 
 export const metadata = { title: "Conta e senha" };
 
-const actionLabel: Record<string, string> = { "auth.login": "Entrada na conta", "auth.password_changed": "Senha alterada", "auth.password_reset": "Senha redefinida por link", "auth.reset_requested": "Pedido de redefinição de senha" };
+const actionLabel: Record<string, string> = { "auth.login": "Entrada na conta", "auth.password_changed": "Senha alterada", "auth.password_reset": "Senha redefinida por link", "auth.reset_requested": "Pedido de redefinição de senha", "auth.ticket_opened": "Chamado de recuperação de senha aberto", "auth.temp_password_used": "Entrada com senha de uso único", "auth.password_set_after_temp": "Nova senha criada" };
 
 export default async function Conta({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { user, memberRole, professional } = await requireProfessional();

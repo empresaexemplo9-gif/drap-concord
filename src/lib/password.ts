@@ -61,7 +61,7 @@ export async function completeReset(token: string, newPassword: string) {
   const used = await db.passwordReset.updateMany({ where: { id: r.id, usedAt: null }, data: { usedAt: new Date() } });
   if (!used.count) return { ok: false as const, error: "Este link expirou ou já foi usado. Peça um novo." };
   await db.$transaction([
-    db.user.update({ where: { id: r.userId }, data: { passwordHash } }),
+    db.user.update({ where: { id: r.userId }, data: { passwordHash, mustChangePassword: false, tempPasswordHash: null, tempPasswordExpiresAt: null } }),
     db.session.deleteMany({ where: { userId: r.userId } }),
     db.rateLimit.deleteMany({ where: { key: `fail:login:${r.user.email}` } }),
   ]);

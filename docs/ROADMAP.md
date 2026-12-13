@@ -13,7 +13,7 @@ O que está pronto, o que foi verificado e o que falta. O diagnóstico completo 
 - **Vitrine e portal:** busca e filtros, mapa e globo, página do profissional, avaliações **verificadas** e moderadas, **comparação lado a lado**, agendamento com pré-cadastro, triagem e LGPD; portal com confirmar, reagendar, **cancelar com confirmação**, **lista de espera**, **adicionar ao calendário**, avaliar, baixar ou excluir os dados.
 - **Equipe:** papéis com **matriz de permissões** aplicada em todas as ações.
 - **Admin:** perfis, temas, moderação, "ver como", **visão geral de uso**, **usuários (suspender, reativar, link de nova senha)**, **organizações e planos**, **log de auditoria com filtros**, **integrações**.
-- **Segurança:** limite de tentativas no banco, troca e redefinição de senha, suspensão de conta, auditoria de ações sensíveis.
+- **Segurança:** limite de tentativas no banco, troca de senha, **recuperação de senha por chamado com senha de uso único**, suspensão de conta, auditoria de ações sensíveis.
 - **Comunicação:** notificações no app e em tempo real; **canal de e-mail pronto, ligado só quando configurado**; chamadas de áudio e vídeo.
 
 ## Construído, mas ainda não exercitado em produção

@@ -92,6 +92,11 @@ model User {
   isSandbox    Boolean   @default(false)
   // Conta suspensa pelo admin da plataforma: não entra e as sessões abertas caem.
   disabledAt   DateTime?
+  // Senha de uso único gerada pelo suporte (só o hash). Vale uma entrada e tem prazo.
+  tempPasswordHash      String?
+  tempPasswordExpiresAt DateTime?
+  // Depois de entrar com a senha de uso único, a pessoa precisa criar a própria senha.
+  mustChangePassword    Boolean   @default(false)
   createdAt    DateTime  @default(now())
 
   sessions      Session[]
@@ -104,6 +109,7 @@ model User {
   calls         CallParticipant[]
   events        RealtimeEvent[]
   passwordResets PasswordReset[]
+  passwordTickets PasswordTicket[]
 }
 
 /// Pedido de redefinição de senha. O id é o sha256 do token (o token em si nunca é guardado).
@@ -118,6 +124,27 @@ model PasswordReset {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// Chamado de recuperação de senha: a pessoa informa e-mail e nome completo e
+/// um admin da plataforma confere e gera uma senha de uso único.
+model PasswordTicket {
+  id           String    @id @default(cuid())
+  email        String
+  name         String
+  // Conta encontrada pelo e-mail (null: não existe conta com esse e-mail).
+  userId       String?
+  // O nome informado confere com o cadastro?
+  nameMatches  Boolean   @default(false)
+  // OPEN | RESOLVED | REJECTED
+  status       String    @default("OPEN")
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  user         User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([email])
 }
 
 /// Limite de requisições compartilhado entre instâncias (login, cadastro, buscas).

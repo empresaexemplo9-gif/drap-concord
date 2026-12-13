@@ -27,6 +27,8 @@ export async function GET(req: Request) {
     realtimePruned: () => pruneEvents(60),
     rateLimitsPruned: () => pruneRateLimits(),
     sessionsPruned: async () => (await db.session.deleteMany({ where: { expiresAt: { lt: new Date() } } })).count,
+    tempPasswordsExpired: async () => (await db.user.updateMany({ where: { tempPasswordExpiresAt: { lt: new Date() } }, data: { tempPasswordHash: null, tempPasswordExpiresAt: null } })).count,
+    ticketsPruned: async () => (await db.passwordTicket.deleteMany({ where: { OR: [{ status: { not: "OPEN" }, resolvedAt: { lt: new Date(Date.now() - 90 * 86_400_000) } }, { status: "OPEN", createdAt: { lt: new Date(Date.now() - 30 * 86_400_000) } }] } })).count,
     resetsPruned: async () => (await db.passwordReset.deleteMany({ where: { expiresAt: { lt: new Date(Date.now() - 86_400_000) } } })).count,
   };
   const result: Record<string, unknown> = {};

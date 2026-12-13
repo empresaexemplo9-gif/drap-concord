@@ -8,6 +8,7 @@ import { createSession, destroySession, hashPassword, verifyPassword } from "@/l
 import { clientIp, failures, rateLimit } from "@/lib/ratelimit";
 import { audit } from "@/lib/audit";
 import { acceptInvite } from "@/lib/invites";
+import { consumeTempPassword } from "@/lib/tickets";
 
 const back = (path: string, msg: string, extra: Record<string, string> = {}) =>
   redirect(`${path}?${new URLSearchParams({ erro: msg, ...extra })}`);
@@ -30,7 +31,9 @@ export async function login(form: FormData) {
   const user = await db.user.findUnique({ where: { email }, include: { professional: true } });
   // Compara sempre com um hash (mesmo sem usuário) para o tempo de resposta não revelar se a conta existe.
   const okPassword = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || user.isSandbox || !okPassword) {
+  // Senha de uso único gerada pelo suporte: vale uma entrada e obriga a criar a própria senha.
+  const okTemp = !okPassword && !!user && !user.isSandbox && !user.disabledAt && (await consumeTempPassword(user, password));
+  if (!user || user.isSandbox || (!okPassword && !okTemp)) {
     await failures.add(key);
     await failures.add(ipKey);
     back("/entrar", "E-mail ou senha incorretos.", next ? { next } : {});
@@ -39,6 +42,7 @@ export async function login(form: FormData) {
   await failures.clear(key);
   await createSession(user!.id);
   await audit({ userId: user!.id, action: "auth.login", entity: "User", entityId: user!.id });
+  if (okTemp || user!.mustChangePassword) redirect("/definir-senha");
   if (convite) {
     if (user!.role !== "CLIENT") back(`/convite/${convite}`, "Esta é uma conta de profissional (Acesso 1). Convites são para contas de cliente (Acesso 2).");
     try {

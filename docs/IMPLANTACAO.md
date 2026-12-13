@@ -28,6 +28,7 @@ Neste projeto as variáveis de banco valem para **production, preview e developm
 ## Migrações
 
 - Só **aditivas** por padrão (tabelas e colunas novas, opcionais): o código antigo continua funcionando com o schema novo, então o deploy pode ser revertido sem desfazer o banco.
+- A migração `20261213070000_password_tickets` cria `PasswordTicket` e acrescenta três colunas opcionais em `User` (senha de uso único). Também só aditiva.
 - Antes de uma migração que altera ou remove colunas, faça um backup (no Neon: crie uma branch do banco a partir do estado atual) e planeje em duas etapas: primeiro o código que tolera os dois formatos, depois a remoção.
 - A migração `20261213060000_platform_evolution` cria `PasswordReset`, `RateLimit`, `WaitlistEntry`, `FollowUp`, `Charge` e `Expense`, e acrescenta colunas opcionais em `User`, `Professional`, `Appointment` e `Review`, além de índices. Não altera nem apaga dados existentes.
 

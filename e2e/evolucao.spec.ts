@@ -290,7 +290,7 @@ test("permissões da equipe: recepção não vê financeiro nem regras; financei
   await page.getByRole("button", { name: "Voltar ao admin" }).click();
 });
 
-test("senha: troca pelo profissional derruba o outro aparelho; página de recuperação é honesta sem e-mail", async ({ browser }) => {
+test("senha: troca de senha derruba o outro aparelho e a senha antiga deixa de entrar", async ({ browser }) => {
   const email = `senha-${uid()}@teste.dev`;
   const ctxA = await browser.newContext();
   const a = await ctxA.newPage();
@@ -329,12 +329,6 @@ test("senha: troca pelo profissional derruba o outro aparelho; página de recupe
   await login(b, email, "nova senha segura 9");
   await expect(b).toHaveURL(/\/minha-conta/);
 
-  // Sem provedor de e-mail configurado, a página não finge que enviou.
-  await b.context().clearCookies();
-  await b.goto("/entrar");
-  await b.getByRole("link", { name: "Esqueci minha senha" }).click();
-  await expect(b.getByText(/envio de e-mails ainda não está ativo/)).toBeVisible();
-  await expect(b.getByRole("button", { name: "Enviar link" })).toHaveCount(0);
   await ctxA.close();
   await ctxB.close();
 });
@@ -481,4 +475,87 @@ test("status do atendimento: cancelado não volta, e bloqueio sobre atendimento 
   // Encerrado: sem botões de status nem de remarcar.
   await expect(page.getByRole("heading", { name: "Atualizar status" })).toHaveCount(0);
   await expect(page.getByText("Remarcar", { exact: true })).toHaveCount(0);
+});
+
+test("recuperar senha por chamado: usuário abre, admin gera senha de uso único, usuário entra e cria a nova @mobile", async ({ browser }) => {
+  const email = `chamado-${uid()}@teste.dev`;
+  const fullName = `Cliente Chamado ${uid()}`;
+  const ctxUser = await browser.newContext();
+  const user = await ctxUser.newPage();
+  await user.goto("/cadastro/cliente");
+  await user.getByLabel("Seu nome").fill(fullName);
+  await user.getByLabel("E-mail").fill(email);
+  await user.getByLabel("Celular (WhatsApp)").fill("(11) 94444-0000");
+  await user.getByLabel("Senha").fill(PASSWORD);
+  await user.getByRole("checkbox").check();
+  await user.getByRole("button", { name: "Criar minha conta" }).click();
+  await expect(user).toHaveURL(/\/minha-conta/, { timeout: 15_000 });
+  await user.context().clearCookies();
+
+  // Abre o chamado direto na tela de recuperar senha.
+  await user.goto("/entrar");
+  await user.getByRole("link", { name: "Esqueci minha senha" }).click();
+  await user.getByLabel("E-mail da conta").fill(email);
+  await user.getByLabel("Nome completo").fill(fullName.toUpperCase());
+  await user.getByRole("button", { name: "Abrir chamado" }).click();
+  await expect(user.getByText(/Chamado aberto\./)).toBeVisible();
+  await expect(user.getByText("senha de uso único")).toBeVisible();
+
+  // Admin recebe, confere e gera a senha.
+  const ctxAdmin = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const admin = await ctxAdmin.newPage();
+  await login(admin, "admin@concord.dev");
+  await admin.goto("/admin");
+  await expect(admin.getByRole("link", { name: /chamados? de recuperação de senha aberto/ })).toBeVisible();
+  await admin.goto("/admin/chamados");
+  const ticket = admin.locator("li", { hasText: email });
+  await expect(ticket.getByText("Nome confere")).toBeVisible();
+  await expect(ticket).toContainText("(11) 94444-0000");
+  await ticket.getByRole("button", { name: "Gerar senha de uso único" }).click();
+  const temp = (await admin.getByTestId("temp-password").textContent())!.trim();
+  expect(temp).toMatch(/^.{4}-.{4}-.{4}$/);
+  expect(admin.url()).not.toContain(temp); // a senha nunca vai para a URL
+
+  // Usuário entra com a senha de uso único e é obrigado a criar a própria.
+  await user.goto("/entrar");
+  await user.getByLabel("E-mail").fill(email);
+  await user.getByLabel("Senha").fill(temp);
+  await user.getByRole("button", { name: "Entrar" }).click();
+  await expect(user).toHaveURL(/\/definir-senha/);
+  await user.goto("/minha-conta"); // não escapa da troca
+  await expect(user).toHaveURL(/\/definir-senha/);
+  await user.getByLabel("Nova senha", { exact: true }).fill("minha senha definitiva 5");
+  await user.getByLabel("Repita a nova senha").fill("minha senha definitiva 5");
+  await user.getByRole("button", { name: "Salvar e continuar" }).click();
+  await expect(user).toHaveURL(/\/minha-conta/);
+  await expect(user.getByText(/Senha redefinida/)).toBeVisible();
+
+  // A senha de uso único não entra de novo; a nova entra.
+  await user.context().clearCookies();
+  await user.goto("/entrar");
+  await user.getByLabel("E-mail").fill(email);
+  await user.getByLabel("Senha").fill(temp);
+  await user.getByRole("button", { name: "Entrar" }).click();
+  await expect(user.getByText("E-mail ou senha incorretos.")).toBeVisible();
+  await login(user, email, "minha senha definitiva 5");
+  await expect(user).toHaveURL(/\/minha-conta/);
+
+  // Chamado com e-mail que não existe: mesma resposta para quem pede; o admin vê que não há conta.
+  await user.context().clearCookies();
+  const ghost = `nao-existe-${uid()}@teste.dev`;
+  await user.goto("/recuperar-senha");
+  await user.getByLabel("E-mail da conta").fill(ghost);
+  await user.getByLabel("Nome completo").fill("Pessoa Inexistente");
+  await user.getByRole("button", { name: "Abrir chamado" }).click();
+  await expect(user.getByText(/Chamado aberto\./)).toBeVisible();
+  await admin.goto("/admin/chamados");
+  const ghostTicket = admin.locator("li", { hasText: ghost });
+  await expect(ghostTicket.getByText("Conta não encontrada")).toBeVisible();
+  await expect(ghostTicket.getByRole("button", { name: "Gerar senha de uso único" })).toHaveCount(0);
+  await ghostTicket.getByRole("button", { name: "Recusar" }).click();
+  await expect(admin.getByText(/Chamado recusado/)).toBeVisible();
+  await admin.goto("/admin/auditoria?grupo=admin");
+  await expect(admin.getByText("Admin gerou senha de uso único").first()).toBeVisible();
+  await ctxUser.close();
+  await ctxAdmin.close();
 });

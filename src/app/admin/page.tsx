@@ -32,11 +32,13 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
     db.auditLog.findMany({ where: { action: { startsWith: "admin." } }, orderBy: { createdAt: "desc" }, take: 6 }),
     db.session.count({ where: { expiresAt: { gt: now } } }),
   ]);
+  const tickets = await db.passwordTicket.count({ where: { status: "OPEN" } });
   const profiles = new Map((await db.professionProfile.findMany({ select: { id: true, name: true } })).map((p) => [p.id, p.name]));
   const count = (s: string) => apptsBy.find((a) => a.status === s)?._count ?? 0;
   const held = count("DONE") + count("NO_SHOW");
   const ints = integrations();
   const todo = [
+    tickets && { href: "/admin/chamados", text: `${tickets} ${tickets === 1 ? "chamado de recuperação de senha aberto" : "chamados de recuperação de senha abertos"}` },
     pendingRegistries && { href: "/admin/moderacao", text: `${pendingRegistries} ${pendingRegistries === 1 ? "registro profissional a verificar" : "registros profissionais a verificar"}` },
     pendingReviews && { href: "/admin/moderacao", text: `${pendingReviews} ${pendingReviews === 1 ? "avaliação aguarda" : "avaliações aguardam"} moderação` },
     drafts && { href: "/admin/perfis", text: `${drafts} ${drafts === 1 ? "perfil profissional em rascunho ou validação" : "perfis profissionais em rascunho ou validação"}` },

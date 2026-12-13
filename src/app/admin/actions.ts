@@ -271,3 +271,25 @@ export async function setProfessionalPublic(form: FormData) {
   await audit({ userId: user.id, action: isPublic ? "admin.professional_listed" : "admin.professional_unlisted", entity: "Professional", entityId: id, meta: { reason: str(form, "reason").slice(0, 300) || null } });
   redirect(`/admin/organizacoes?q=${encodeURIComponent(str(form, "q"))}&ok=${isPublic ? "listado" : "oculto"}`);
 }
+
+// ---------- Chamados de recuperação de senha ----------
+
+const TEMP_FLASH = "concord_temp_password";
+
+/** Atende o chamado: gera a senha de uso único, mostrada uma única vez ao admin. */
+export async function issueTempPassword(form: FormData) {
+  const user = await admin();
+  const { resolveTicket } = await import("@/lib/tickets");
+  const res = await resolveTicket(str(form, "id"), user.id);
+  if (!res.ok) redirect(`/admin/chamados?erro=${encodeURIComponent(res.error)}`);
+  // Segredo: vai num cookie httpOnly de vida curta, nunca na URL.
+  (await cookies()).set(TEMP_FLASH, JSON.stringify({ id: str(form, "id"), password: res.password }), { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/admin/chamados", maxAge: 300 });
+  redirect(`/admin/chamados?senha=${encodeURIComponent(str(form, "id"))}`);
+}
+
+export async function dismissTicket(form: FormData) {
+  const user = await admin();
+  const { rejectTicket } = await import("@/lib/tickets");
+  await rejectTicket(str(form, "id"), user.id);
+  redirect("/admin/chamados?ok=recusado");
+}

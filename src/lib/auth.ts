@@ -92,6 +92,8 @@ export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getUser>>>;
 export async function requireUser(roles?: UserRole[], next = "/entrar") {
   const user = await getUser();
   if (!user) redirect(next);
+  // Entrou com a senha de uso único: antes de qualquer coisa, cria a própria senha.
+  if (user.mustChangePassword && !(await getImpersonator())) redirect("/definir-senha");
   if (roles && !roles.includes(user.role)) redirect("/");
   return user;
 }
