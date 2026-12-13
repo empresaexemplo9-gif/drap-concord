@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Alert, Card, Field, Input } from "@/components/ui";
+import { Alert, Card, Field, Input, Select } from "@/components/ui";
 import { DynamicFields } from "@/components/dynamic-fields";
 import { SlotPicker } from "@/components/slot-picker";
 import { SubmitButton } from "@/components/submit-button";
@@ -13,6 +13,9 @@ import { professionalConfig } from "@/lib/profiles/registry";
 import { dateLong, modalityLabel, money, time } from "@/lib/format";
 import { outcomeOf, resolveService } from "@/lib/triage/service";
 import { bookPublic, submitTriage } from "./actions";
+import { joinWaitlistClient } from "@/app/minha-conta/actions";
+import { PERIODS } from "@/lib/waitlist";
+import { formatInTimeZone } from "date-fns-tz";
 
 export const metadata = { title: "Agendar", robots: { index: false } };
 
@@ -156,8 +159,24 @@ export default async function AgendarPublico({ params, searchParams }: { params:
                 {sp.direto && <input type="hidden" name="direto" value="1" />}
                 <input type="hidden" name="servico" value={service.id} />
                 <SlotPicker slots={slots} tz={tz} name="horario" />
-                <SubmitButton className="w-full" pendingText="Carregando…">Continuar</SubmitButton>
+                {slots.length > 0 && <SubmitButton className="w-full" pendingText="Carregando…">Continuar</SubmitButton>}
               </form>
+            </Card>
+            <Card>
+              <details open={slots.length === 0}>
+                <summary className="cursor-pointer font-semibold">{slots.length === 0 ? "Avise-me quando abrir um horário" : "Não achou um horário bom? Entre na lista de espera"}</summary>
+                <p className="mt-2 text-sm text-muted">Quando alguém cancela ou remarca, avisamos as primeiras pessoas da fila. O horário não fica reservado: garante quem agendar primeiro.</p>
+                {user && user.role !== "CLIENT" ? <p className="mt-3 text-sm text-muted">A lista de espera é para contas de cliente.</p> : (
+                  <form action={joinWaitlistClient} className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <input type="hidden" name="slug" value={pro.slug} />
+                    <input type="hidden" name="serviceId" value={service.id} />
+                    <Field label="Período do dia" htmlFor="wl-period"><Select id="wl-period" name="period">{Object.entries(PERIODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+                    <Field label="A partir de" htmlFor="wl-from"><Input id="wl-from" name="fromDate" type="date" defaultValue={formatInTimeZone(new Date(), tz, "yyyy-MM-dd")} min={formatInTimeZone(new Date(), tz, "yyyy-MM-dd")} /></Field>
+                    <Field label="Até" htmlFor="wl-to" hint="Padrão: 30 dias"><Input id="wl-to" name="toDate" type="date" min={formatInTimeZone(new Date(), tz, "yyyy-MM-dd")} /></Field>
+                    <div className="sm:col-span-3"><SubmitButton variant="secondary" pendingText="Entrando…">{user ? "Entrar na lista de espera" : "Entrar ou criar conta para entrar na lista"}</SubmitButton></div>
+                  </form>
+                )}
+              </details>
             </Card>
           </>
         )}

@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Card, Field, Input, PageHeader, Select, Textarea } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
-import { requireProfessional } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { tenant } from "@/lib/tenant";
 import { fmt } from "@/lib/format";
@@ -31,7 +31,7 @@ const evTone = { PENDING_APPROVAL: "warning", EXECUTED: "success", DISMISSED: "n
 const evLabel = { PENDING_APPROVAL: "Aguardando você", EXECUTED: "Executada", DISMISSED: "Descartada", UNDONE: "Desfeita" };
 
 export default async function Regras({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
-  const { professional, orgId } = await requireProfessional();
+  const { professional, orgId } = await requirePermission("rules.manage");
   const { ok } = await searchParams;
   const tz = professional.timezone;
   const rules = await tenant(orgId).rules.list(professional.id);

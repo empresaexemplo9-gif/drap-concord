@@ -870,7 +870,11 @@ function PeoplePanel({ participants, me, isOwner, contacts, onInvite, max }: { p
 function ChatPanel({ messages, me, onSend }: { messages: ChatMsg[]; me: string; onSend: (t: string) => void }) {
   const [text, setText] = useState("");
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages.length]);
+  // Com chaves: scrollIntoView devolve uma Promise nos navegadores novos, e o React
+  // trataria o retorno do efeito como função de limpeza (quebrando a tela).
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [messages.length]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex-1 space-y-3 overflow-y-auto p-4">

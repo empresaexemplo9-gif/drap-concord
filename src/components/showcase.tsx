@@ -133,6 +133,7 @@ export async function Showcase({ sp, basePath }: { sp: SearchParams; basePath: s
             <EmptyState title="Os primeiros profissionais estão chegando" text="É profissional? Crie sua conta grátis e seja um dos primeiros a receber agendamentos por aqui." action={<Link href="/cadastro" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-5 text-sm font-semibold text-on-primary">Sou profissional</Link>} />
           )
         ) : (
+          <form action="/comparar" className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {results.map(({ pro, next, rating, category, distance }) => (
               <Card key={pro.id} className="flex flex-col gap-4">
@@ -160,9 +161,21 @@ export async function Showcase({ sp, basePath }: { sp: SearchParams; basePath: s
                   </span>
                   <Link href={`/p/${pro.slug}`} className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 font-semibold text-on-primary hover:bg-primary-hover">Ver horários</Link>
                 </div>
+                {results.length > 1 && (
+                  <label className="-mt-1 flex min-h-9 cursor-pointer items-center gap-2 text-sm text-muted">
+                    <input type="checkbox" name="p" value={pro.slug} className="size-4 accent-[var(--primary)]" /> Comparar
+                  </label>
+                )}
               </Card>
             ))}
           </div>
+          {results.length > 1 && (
+            <div className="flex flex-wrap items-center justify-end gap-3 text-sm text-muted">
+              <span>Marque de 2 a 4 profissionais para ver lado a lado.</span>
+              <button className="inline-flex min-h-11 items-center rounded-xl border border-line bg-card px-4 font-semibold text-ink hover:border-primary">Comparar selecionados</button>
+            </div>
+          )}
+          </form>
         )}
       </Scene>
 

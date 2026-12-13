@@ -12,7 +12,7 @@ export const REMINDER_WINDOW_HOURS = 36;
 
 export async function sendReminders(now = new Date()) {
   const appts = await db.appointment.findMany({
-    where: { status: { in: ["PENDING", "CONFIRMED"] }, reminderSentAt: null, startsAt: { gt: now, lte: addHours(now, REMINDER_WINDOW_HOURS) }, client: { userId: { not: null } } },
+    where: { status: { in: ["PENDING", "CONFIRMED"] }, reminderSentAt: null, startsAt: { gt: now, lte: addHours(now, REMINDER_WINDOW_HOURS) }, client: { userId: { not: null } }, professional: { user: { disabledAt: null } } },
     include: { client: { select: { userId: true } }, service: { select: { name: true } }, professional: { select: { displayName: true, timezone: true } } },
     orderBy: { startsAt: "asc" },
     take: 2000,

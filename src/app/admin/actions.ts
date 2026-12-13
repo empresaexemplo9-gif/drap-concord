@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import { requireUser, startActAs, VIEW_AS_VISITOR } from "@/lib/auth";
@@ -207,6 +208,7 @@ export async function viewAsTeam(form: FormData) {
 // ---------- Usuários, organizações e planos ----------
 
 const PLANS = ["TRIAL", "ESSENTIAL", "PRO", "CLINIC"] as const;
+const RESET_FLASH = "concord_reset_link";
 
 /** Suspende ou reativa uma conta. Suspender derruba as sessões abertas na hora. */
 export async function setUserDisabled(form: FormData) {
@@ -237,7 +239,10 @@ export async function adminResetLink(form: FormData) {
   const { createResetLink } = await import("@/lib/password");
   const link = await createResetLink(id, user.id);
   await audit({ userId: user.id, action: "admin.reset_link_created", entity: "User", entityId: id });
-  redirect(`/admin/usuarios?q=${encodeURIComponent(target.email)}&link=${encodeURIComponent(link)}`);
+  // O link é um segredo: vai num cookie httpOnly de vida curta, lido uma vez pela página,
+  // em vez de ir para a URL (histórico do navegador e logs do servidor).
+  (await cookies()).set(RESET_FLASH, link, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/admin/usuarios", maxAge: 120 });
+  redirect(`/admin/usuarios?q=${encodeURIComponent(target.email)}&link=1`);
 }
 
 export async function setOrgPlan(form: FormData) {
@@ -259,6 +264,9 @@ export async function setProfessionalPublic(form: FormData) {
   const user = await admin();
   const id = str(form, "id");
   const isPublic = str(form, "public") === "1";
+  // Demonstração, prévia e contas suspensas nunca vão para a vitrine.
+  const target = await db.professional.findUnique({ where: { id }, select: { user: { select: { isSandbox: true, disabledAt: true } } } });
+  if (!target || (isPublic && (target.user.isSandbox || target.user.disabledAt))) redirect("/admin/organizacoes");
   await db.professional.update({ where: { id }, data: { isPublic } });
   await audit({ userId: user.id, action: isPublic ? "admin.professional_listed" : "admin.professional_unlisted", entity: "Professional", entityId: id, meta: { reason: str(form, "reason").slice(0, 300) || null } });
   redirect(`/admin/organizacoes?q=${encodeURIComponent(str(form, "q"))}&ok=${isPublic ? "listado" : "oculto"}`);

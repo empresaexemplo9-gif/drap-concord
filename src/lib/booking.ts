@@ -103,7 +103,8 @@ export type BookInput = {
 };
 
 async function loadContext(input: { professionalId: string; serviceId: string; clientId: string }) {
-  const pro = await db.professional.findUniqueOrThrow({ where: { id: input.professionalId } });
+  const pro = await db.professional.findUniqueOrThrow({ where: { id: input.professionalId }, include: { user: { select: { disabledAt: true } } } });
+  if (pro.user.disabledAt) throw new BookingError("Este profissional não está recebendo agendamentos no momento.");
   const service = await db.service.findFirst({ where: { id: input.serviceId, professionalId: pro.id } });
   if (!service) throw new BookingError("Serviço não encontrado.");
   const client = await db.client.findFirst({ where: { id: input.clientId, orgId: pro.orgId } });

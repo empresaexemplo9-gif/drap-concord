@@ -1,6 +1,6 @@
 import { Alert, Badge, Card, Field, Input, PageHeader, Select } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
-import { requireProfessional } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { tenant } from "@/lib/tenant";
 import { modalityLabel, money } from "@/lib/format";
 import { saveService } from "../actions";
@@ -33,7 +33,7 @@ function ServiceForm({ s }: { s?: { id: string; name: string; durationMin: numbe
 }
 
 export default async function Servicos({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
-  const { professional, orgId } = await requireProfessional();
+  const { professional, orgId } = await requirePermission("services.manage");
   const { erro } = await searchParams;
   const services = await tenant(orgId).services.list(professional.id);
   return (

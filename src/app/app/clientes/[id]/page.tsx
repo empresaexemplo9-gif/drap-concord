@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Avatar, Badge, ButtonLink, Card, Field, Input, Select, Textarea } from "@/components/ui";
+import { Alert, Avatar, Badge, Button, ButtonLink, Card, Field, Input, Select, Textarea } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { requireProfessional } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -8,7 +8,10 @@ import { tenant } from "@/lib/tenant";
 import { audit } from "@/lib/audit";
 import { canSeeRecords, professionalConfig } from "@/lib/profiles/registry";
 import { dateShort, fmt, stageLabel, statusLabel, statusTone } from "@/lib/format";
-import { updateClient } from "../../actions";
+import { addFollowUp, removeFollowUp, toggleFollowUp, updateClient } from "../../actions";
+import { can } from "@/lib/permissions";
+import { brl } from "@/lib/finance";
+import { formatInTimeZone } from "date-fns-tz";
 import { invitePersonal } from "../../convites/actions";
 import { InviteShare } from "@/components/invite-share";
 import { inviteStatus } from "@/lib/invites";
@@ -16,8 +19,9 @@ import { inviteStatus } from "@/lib/invites";
 
 export const metadata = { title: "Ficha" };
 
-export default async function Cliente({ params }: { params: Promise<{ id: string }> }) {
+export default async function Cliente({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { id } = await params;
+  const { ok, erro } = await searchParams;
   const { professional, orgId, memberRole, user } = await requireProfessional();
   const client = await tenant(orgId).clients.get(id);
   if (!client) notFound();
@@ -34,6 +38,18 @@ export default async function Cliente({ params }: { params: Promise<{ id: string
   const personal = client.userId ? null : await db.invite.findFirst({ where: { orgId, clientId: id, kind: "PERSONAL", revokedAt: null }, orderBy: { createdAt: "desc" } });
   const activeInvite = personal && inviteStatus(personal) === "ativo" ? personal : null;
   const fields = cfg.recordTemplate.sections.flatMap((s) => s.fields);
+  const canManage = can(memberRole, "clients.manage");
+  const canBook = can(memberRole, "agenda.manage");
+  const [followUps, charges, waiting] = await Promise.all([
+    db.followUp.findMany({ where: { orgId, clientId: id }, orderBy: [{ doneAt: { sort: "asc", nulls: "first" } }, { dueAt: "asc" }], take: 20 }),
+    can(memberRole, "finance.view") ? db.charge.findMany({ where: { orgId, clientId: id, status: { in: ["OPEN", "PAID"] } }, select: { status: true, amountCents: true, dueAt: true } }) : Promise.resolve(null),
+    db.waitlistEntry.findFirst({ where: { orgId, clientId: id, status: { in: ["WAITING", "NOTIFIED"] } }, include: { service: { select: { name: true } } } }),
+  ]);
+  const now = new Date();
+  const todayInput = formatInTimeZone(now, tz, "yyyy-MM-dd");
+  const openCents = charges?.filter((c) => c.status === "OPEN").reduce((s, c) => s + c.amountCents, 0) ?? 0;
+  const overdue = charges?.some((c) => c.status === "OPEN" && c.dueAt < now) ?? false;
+  const paidCents = charges?.filter((c) => c.status === "PAID").reduce((s, c) => s + c.amountCents, 0) ?? 0;
 
   type Item = { at: Date; kind: string; node: React.ReactNode };
   const timeline: Item[] = [
@@ -101,16 +117,58 @@ export default async function Cliente({ params }: { params: Promise<{ id: string
             {client.userId && <Badge tone="success">Usa o portal</Badge>}
           </div>
         </div>
-        <ButtonLink href={`/app/agendar?cliente=${client.id}`}>Agendar</ButtonLink>
+        {canBook && <ButtonLink href={`/app/agendar?cliente=${client.id}`}>Agendar</ButtonLink>}
       </div>
+      {ok === "salvo" && <div className="mb-4"><Alert tone="success">Dados salvos.</Alert></div>}
+      {ok === "acompanhamento" && <div className="mb-4"><Alert tone="success">Acompanhamento criado.</Alert></div>}
+      {erro && <div className="mb-4"><Alert tone="danger">{erro}</Alert></div>}
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-6">
-          <div className="grid grid-cols-3 gap-3">
+          <div className={`grid gap-3 ${charges ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
             <Card><p className="text-xs text-muted">Realizados</p><p className="font-serif text-2xl font-semibold">{doneCount}</p></Card>
             <Card><p className="text-xs text-muted">Faltas</p><p className="font-serif text-2xl font-semibold">{noShows}</p></Card>
             <Card><p className="text-xs text-muted">Total</p><p className="font-serif text-2xl font-semibold">{appts.length}</p></Card>
+            {charges && (
+              <Card>
+                <p className="text-xs text-muted">Em aberto</p>
+                <p className={`font-serif text-xl font-semibold ${overdue ? "text-danger" : ""}`}>{brl(openCents)}</p>
+                <Link href="/app/financeiro" className="text-xs font-medium text-primary hover:underline">{overdue ? "Há contas em atraso" : `Recebido ${brl(paidCents)}`}</Link>
+              </Card>
+            )}
           </div>
+
+          <Card id="acompanhamentos" className="scroll-mt-24">
+            <h2 className="mb-3 text-lg font-semibold">Acompanhamentos</h2>
+            {followUps.length === 0 ? <p className="text-sm text-muted">Nenhuma pendência. Use para lembrar de um retorno, um contato ou um documento.</p> : (
+              <ul className="space-y-2">
+                {followUps.map((f) => {
+                  const late = !f.doneAt && f.dueAt < now;
+                  return (
+                    <li key={f.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-surface px-3 py-2 text-sm">
+                      <span className={`min-w-0 flex-1 ${f.doneAt ? "text-muted line-through" : ""}`}>{f.title}</span>
+                      <Badge tone={f.doneAt ? "success" : late ? "danger" : "neutral"}>{f.doneAt ? "Feito" : `${late ? "Venceu" : "Para"} ${fmt(f.dueAt, "dd/MM", tz)}`}</Badge>
+                      {f.source !== "MANUAL" && <Badge tone="info">{f.source === "RULE" ? "Regra" : "Assistente"}</Badge>}
+                      {canManage && (
+                        <>
+                          <form action={toggleFollowUp}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="done" value={f.doneAt ? "0" : "1"} /><button className="min-h-9 font-semibold text-primary">{f.doneAt ? "Reabrir" : "Concluir"}</button></form>
+                          <form action={removeFollowUp}><input type="hidden" name="id" value={f.id} /><button className="min-h-9 text-muted hover:text-danger" aria-label={`Excluir acompanhamento: ${f.title}`}>Excluir</button></form>
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {canManage && (
+              <form action={addFollowUp} className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+                <input type="hidden" name="clientId" value={client.id} />
+                <Input name="title" required maxLength={200} placeholder="Ex.: ligar para marcar retorno" aria-label="Novo acompanhamento" />
+                <Input name="dueAt" type="date" defaultValue={todayInput} aria-label="Data do acompanhamento" />
+                <Button variant="secondary">Adicionar</Button>
+              </form>
+            )}
+          </Card>
           <Card>
             <h2 className="mb-4 text-lg font-semibold">Linha do tempo</h2>
             {timeline.length === 0 ? <p className="text-sm text-muted">Ainda não há histórico.</p> : (
@@ -128,7 +186,10 @@ export default async function Cliente({ params }: { params: Promise<{ id: string
         </div>
 
         <div className="space-y-6">
-          {!client.userId && (
+          {waiting ? (
+            <Card className="text-sm"><Badge tone="warning">Na lista de espera</Badge><p className="mt-2">Aguarda horário para <strong>{waiting.service.name}</strong> até {fmt(waiting.toDate, "dd/MM", tz)}.</p><Link href="/app/lista-de-espera" className="mt-1 inline-block font-semibold text-primary">Ver lista de espera →</Link></Card>
+          ) : canBook && <Link href={`/app/lista-de-espera?cliente=${client.id}`} className="block rounded-2xl border border-dashed border-line px-4 py-3 text-sm font-semibold text-primary hover:bg-card">+ Incluir na lista de espera</Link>}
+          {!client.userId && canManage && (
             <Card id="convite" className="scroll-mt-6">
               <h2 className="mb-1 text-lg font-semibold">Acesso do {cfg.terminology.client.singular.toLowerCase()}</h2>
               <p className="mb-4 text-sm text-muted">{client.name.split(" ")[0]} ainda não tem conta. Envie um convite: a conta criada (Acesso 2) fica ligada a esta ficha e ao histórico.</p>
@@ -169,7 +230,7 @@ export default async function Cliente({ params }: { params: Promise<{ id: string
               </Field>
               <Field label="Tags" htmlFor="tags" hint="Separe por vírgula. A tag “bloqueado” impede novos agendamentos pelo cliente."><Input id="tags" name="tags" defaultValue={client.tags.join(", ")} /></Field>
               <Field label="Notas privadas" htmlFor="notes" hint="Só você vê."><Textarea id="notes" name="notes" defaultValue={client.notes ?? ""} /></Field>
-              <SubmitButton>Salvar</SubmitButton>
+              {canManage ? <SubmitButton>Salvar</SubmitButton> : <p className="text-xs text-muted">Seu papel só permite consultar.</p>}
             </form>
           </Card>
         </div>
