@@ -2,7 +2,12 @@ import Link from "next/link";
 import { Alert, Card, Field, Input, PageHeader, Select, Textarea } from "@/components/ui";
 import { SlotPicker } from "@/components/slot-picker";
 import { SubmitButton } from "@/components/submit-button";
-import { requireProfessional } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { addDays } from "date-fns";
+import { FREQUENCIES, MAX_OCCURRENCES } from "@/lib/booking";
+import { suggestSlots } from "@/lib/insights";
+import { fmt } from "@/lib/format";
 import { tenant } from "@/lib/tenant";
 import { availableSlots } from "@/lib/booking";
 import { professionalConfig } from "@/lib/profiles/registry";
@@ -12,7 +17,7 @@ import { createAppointment } from "../actions";
 export const metadata = { title: "Novo agendamento" };
 
 export default async function Agendar({ searchParams }: { searchParams: Promise<{ servico?: string; cliente?: string; erro?: string }> }) {
-  const { professional, orgId } = await requireProfessional();
+  const { professional, orgId } = await requirePermission("agenda.manage");
   const { servico, cliente, erro } = await searchParams;
   const cfg = await professionalConfig(professional);
   const t = cfg.terminology;
@@ -20,6 +25,14 @@ export default async function Agendar({ searchParams }: { searchParams: Promise<
   const clients = await tenant(orgId).clients.list();
   const service = services.find((s) => s.id === servico);
   const slots = service ? await availableSlots(professional.id, service.id, 21) : [];
+  // Sugestões: horários que encostam em outro atendimento e o hábito de quem está sendo agendado.
+  const [nearby, habit] = service
+    ? await Promise.all([
+        db.appointment.findMany({ where: { orgId, professionalId: professional.id, status: { in: ["PENDING", "CONFIRMED"] }, startsAt: { gte: new Date(), lte: addDays(new Date(), 22) } }, select: { startsAt: true, endsAt: true } }),
+        cliente ? db.appointment.findMany({ where: { orgId, clientId: cliente, status: "DONE" }, select: { startsAt: true }, orderBy: { startsAt: "desc" }, take: 12 }) : Promise.resolve([]),
+      ])
+    : [[], []];
+  const suggestions = suggestSlots(slots, nearby, habit.map((h) => h.startsAt), professional.timezone);
 
   return (
     <>
@@ -66,11 +79,40 @@ export default async function Agendar({ searchParams }: { searchParams: Promise<
             <Field label="Observações" htmlFor="notes"><Textarea id="notes" name="notes" /></Field>
           </Card>
           <Card className="space-y-5">
+            {suggestions.length > 0 && (
+              <div className="rounded-xl border border-accent/40 bg-info-bg/50 p-3">
+                <h2 className="font-sans text-sm font-semibold">Sugestões do assistente</h2>
+                <ul className="mt-2 space-y-1.5">
+                  {suggestions.map((s) => (
+                    <li key={s.slot.toISOString()}>
+                      <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-line bg-card px-3 text-sm has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary/20">
+                        <input type="radio" name="start" value={s.slot.toISOString()} className="size-4 accent-[var(--primary)]" />
+                        <span className="font-semibold first-letter:uppercase">{fmt(s.slot, "EEE dd/MM 'às' HH:mm", professional.timezone)}</span>
+                        <span className="text-muted">{s.reasons.join(" · ")}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <h2 className="text-lg font-semibold">Horários livres</h2>
             <SlotPicker slots={slots} tz={professional.timezone} required={false} />
             <details className="rounded-xl bg-surface p-3">
               <summary className="cursor-pointer text-sm font-semibold">Encaixar em outro horário</summary>
               <div className="mt-3"><Field label="Data e hora" htmlFor="manual" hint="Use para encaixes fora da disponibilidade."><Input id="manual" name="manual" type="datetime-local" /></Field></div>
+            </details>
+            <details className="rounded-xl bg-surface p-3">
+              <summary className="cursor-pointer text-sm font-semibold">Repetir (série recorrente)</summary>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <Field label="Frequência" htmlFor="frequency">
+                  <Select id="frequency" name="frequency" defaultValue="">
+                    <option value="">Não repetir</option>
+                    {Object.entries(FREQUENCIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Quantas vezes" htmlFor="count" hint={`Até ${MAX_OCCURRENCES}, contando a primeira.`}><Input id="count" name="count" type="number" min={2} max={MAX_OCCURRENCES} defaultValue={4} /></Field>
+              </div>
+              <p className="mt-2 text-xs text-muted">Mesmo dia da semana e horário. Datas com conflito ou bloqueio ficam de fora e você é avisado.</p>
             </details>
             <SubmitButton className="w-full" pendingText="Agendando…">Confirmar agendamento</SubmitButton>
           </Card>

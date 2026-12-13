@@ -1,23 +1,35 @@
 # Roteiro
 
-Situação atual em relação às fases do documento de requisitos.
+O que está pronto, o que foi verificado e o que falta. O diagnóstico completo está em [Auditoria](AUDITORIA.md).
 
 ## Pronto e testado
 
-- **Fundação:** modelo de dados multi-tenant, autenticação por sessão, papéis, design system com modo claro e escuro, PWA instalável (manifest, ícones maskable, service worker com páginas offline, banner "Instalar app" com instruções para iOS, aviso de nova versão).
-- **Núcleo:** profissionais, serviços, disponibilidade semanal com dois intervalos por dia, bloqueios, buffer, clientes, agenda (semana e lista), atendimentos com todos os status.
-- **Perfis profissionais:** registry, schema validado, versionamento, personalização por profissional, formulário dinâmico (com condicionais), painel admin para criar, duplicar, editar e publicar sem deploy. 10 perfis iniciais; Psicólogo, Advogado e Personal Trainer completos.
-- **Fluxo ponta a ponta:** portal do cliente com confirmar, reagendar e cancelar (política por perfil), motor de regras com modo sugerir/automático, aprovação e desfazer, notificações in-app.
-- **Vitrine:** busca e filtros, página do profissional com selo verificado, avaliações moderadas, horários livres, agendamento da 1ª consulta com pré-cadastro, formulário prévio e LGPD, SEO (metadados, JSON-LD, sitemap, robots).
-- **Relatórios:** receita, faltas, ocupação, retenção, por serviço, origem.
-- **LGPD:** consentimentos registrados, exportação e exclusão de dados pelo titular, log de auditoria.
+- **Fundação:** modelo de dados multi-tenant, autenticação por sessão, papéis, design system com modo claro e escuro, PWA instalável.
+- **Perfis profissionais:** registry, schema validado, versionamento, personalização por profissional, formulário dinâmico, painel admin para criar, duplicar, editar e publicar sem deploy. 10 perfis iniciais.
+- **Agenda:** disponibilidade semanal, bloqueios, intervalo entre atendimentos, agenda (semana e lista), agendamento transacional sem reserva dupla, encaixes, **séries recorrentes**, remarcar e cancelar com política por perfil, **lista de espera com aviso automático**, **lembretes e resumo diário**, **histórico de cada atendimento**, **sugestões de horário**, **calendário iCal**.
+- **CRM:** cadastro, linha do tempo, tags, funil, notas, **acompanhamentos**, filtros (etapa, tag, pendência, sem retorno), paginação, indicadores por cliente.
+- **Assistente da agenda:** ocupação, previsão de 7 dias, padrões de falta e cancelamento, inativos, hora de voltar, conflitos. Determinístico e explicável.
+- **Financeiro administrativo:** contas a receber (geradas pelo atendimento realizado ou avulsas), recebimento com forma e data, despesas por categoria, resultado do período, inadimplência, exportação CSV.
+- **Vitrine e portal:** busca e filtros, mapa e globo, página do profissional, avaliações **verificadas** e moderadas, **comparação lado a lado**, agendamento com pré-cadastro, triagem e LGPD; portal com confirmar, reagendar, **cancelar com confirmação**, **lista de espera**, **adicionar ao calendário**, avaliar, baixar ou excluir os dados.
+- **Equipe:** papéis com **matriz de permissões** aplicada em todas as ações.
+- **Admin:** perfis, temas, moderação, "ver como", **visão geral de uso**, **usuários (suspender, reativar, link de nova senha)**, **organizações e planos**, **log de auditoria com filtros**, **integrações**.
+- **Segurança:** limite de tentativas no banco, troca e redefinição de senha, suspensão de conta, auditoria de ações sensíveis.
+- **Comunicação:** notificações no app e em tempo real; **canal de e-mail pronto, ligado só quando configurado**; chamadas de áudio e vídeo.
+
+## Construído, mas ainda não exercitado em produção
+
+- **Envio real de e-mail.** O adaptador foi testado com o provedor simulado; falta configurar as chaves e validar a entrega.
+- **Job diário com as etapas novas** (lembretes, resumo, lista de espera, limpezas): testado por função; falta observar a primeira execução no cron da Vercel.
 
 ## Próximas fases
 
-| Fase | Itens |
+| Prioridade | Itens |
 | --- | --- |
-| 4 (complemento) | Lembretes agendados com botões Confirmar/Reagendar/Cancelar, lista de espera, check-in, aviso de cancelamento só após o prazo de carência |
-| 5. Comunicação | Chat em tempo real (arquivos, áudio, lido/digitando), Web Push com chaves VAPID, e-mail, WhatsApp (API oficial), preferências e "não perturbar" |
-| 6. Documentos e financeiro | Upload criptografado com URLs assinadas, modelos com variáveis, assinatura digital (ICP-Brasil), pacotes e mensalidades, PIX e cartão via gateway, recibos, inadimplência |
-| 7. Vitrine (complemento) | Fotos, portfólio e galeria, mapa, destaque pago |
-| 8. Endurecimento | Autenticação em dois fatores, login social, equipe com convites e papéis, recursos (salas e quadras), turmas com vagas, arrastar e soltar na agenda, recorrência, sincronização Google/Outlook (iCal), teleatendimento integrado, i18n, planos e cobrança da assinatura |
+| 1. Operação segura | Banco separado para previews; Content-Security-Policy; autenticação em dois fatores; exportar e excluir conta do profissional; expurgo automático conforme a guarda de cada perfil |
+| 2. Equipe e empresas | Titular convida e remove membros; vários profissionais por organização com agenda por profissional; recursos (salas, quadras); turmas com vagas |
+| 3. Pagamentos | Gateway com PIX e cartão ligado às contas a receber (webhook assinado e idempotente); pacotes e mensalidades; recibos; comissões e repasses; cobrança da assinatura e limites por plano |
+| 4. Comunicação | WhatsApp pela API oficial com opt-in; Web Push (VAPID); chat com anexos; preferências e "não perturbar"; calendário nos dois sentidos (Google e Microsoft) |
+| 5. Documentos | Upload criptografado com URL assinada; modelos com variáveis; assinatura digital (ICP-Brasil); emissão fiscal |
+| 6. Escala | Tempo real por `LISTEN/NOTIFY` ou pub/sub em vez de polling; imagens em armazenamento de objetos; paginação e cache de disponibilidade na vitrine; monitoramento de erros e métricas; testes de carga |
+| 7. Internacional | i18n dos textos; moeda e idioma por organização; perfis por país |
+| 8. Inteligência | Assistente conversacional sobre os agregados do módulo de insights, com consentimento e sem conteúdo clínico; previsão com sazonalidade; lista de espera com oferta sequencial e reserva temporária |

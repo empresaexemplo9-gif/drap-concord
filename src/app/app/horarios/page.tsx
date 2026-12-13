@@ -1,15 +1,24 @@
 import { Alert, Button, Card, Field, Input, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
-import { requireProfessional } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { can } from "@/lib/permissions";
+import { CopyButton } from "@/components/copy-button";
+import { absoluteUrl } from "@/lib/channels/email";
+import { professionalConfig } from "@/lib/profiles/registry";
 import { db } from "@/lib/db";
 import { fmt, minToHHMM, weekdays } from "@/lib/format";
-import { addTimeOff, removeTimeOff, saveAvailability } from "../actions";
+import { addTimeOff, removeTimeOff, rotateCalendarToken, saveAvailability } from "../actions";
 
 export const metadata = { title: "Horários" };
 
-export default async function Horarios({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
-  const { professional } = await requireProfessional();
-  const { ok, erro } = await searchParams;
+const okMsg: Record<string, string> = { "1": "Horários salvos.", bloqueio: "Período bloqueado.", calendario: "Link do calendário gerado. O link anterior (se havia) parou de funcionar.", "calendario-off": "Link do calendário desligado." };
+
+export default async function Horarios({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; conflitos?: string }> }) {
+  const { professional, memberRole } = await requirePermission("schedule.manage");
+  const { ok, erro, conflitos } = await searchParams;
+  const owner = can(memberRole, "profile.manage");
+  const confidential = (await professionalConfig(professional)).compliance.confidentiality === "SIGILOSO";
+  const feed = professional.calendarToken ? absoluteUrl(`/api/agenda/${professional.calendarToken}.ics`) : null;
   const [avail, timeOff] = await Promise.all([
     db.availability.findMany({ where: { professionalId: professional.id }, orderBy: [{ weekday: "asc" }, { startMin: "asc" }] }),
     db.timeOff.findMany({ where: { professionalId: professional.id, endsAt: { gte: new Date() } }, orderBy: { startsAt: "asc" } }),
@@ -20,7 +29,8 @@ export default async function Horarios({ searchParams }: { searchParams: Promise
   return (
     <>
       <PageHeader title="Horários de atendimento" subtitle={`Fuso: ${tz.replace("_", " ")}`} />
-      {ok && <div className="mb-4"><Alert tone="success">Horários salvos.</Alert></div>}
+      {ok && okMsg[ok] && <div className="mb-4"><Alert tone="success">{okMsg[ok]}</Alert></div>}
+      {conflitos && <div className="mb-4"><Alert tone="warning">Atenção: {conflitos} {conflitos === "1" ? "atendimento já marcado cai" : "atendimentos já marcados caem"} dentro desse bloqueio. Nada foi cancelado: veja no <a href="/app/assistente" className="font-semibold underline">Assistente</a> e remarque se precisar.</Alert></div>}
       {erro && <div className="mb-4"><Alert tone="danger">{erro}</Alert></div>}
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Card>
@@ -70,6 +80,28 @@ export default async function Horarios({ searchParams }: { searchParams: Promise
               ))}
             </ul>
           )}
+        </Card>
+        <Card id="calendario" className="scroll-mt-24 lg:col-span-2">
+          <h2 className="text-lg font-semibold">Ver a agenda no seu calendário</h2>
+          <p className="mt-1 text-sm text-muted">Assine este link no Google Agenda, Outlook ou Apple Calendar para ver seus atendimentos junto dos compromissos pessoais. É somente leitura e o calendário externo atualiza no ritmo dele (pode levar algumas horas).</p>
+          {confidential && <p className="mt-2 rounded-xl bg-info-bg p-3 text-sm text-info">Sua profissão tem sigilo: os eventos saem sem o nome do cliente e sem o serviço.</p>}
+          {feed ? (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="min-w-0 flex-1 truncate rounded-xl bg-surface px-3 py-2.5 text-xs">{feed}</code>
+                <CopyButton text={feed} />
+              </div>
+              <p className="text-xs text-muted">Quem tiver este link vê sua agenda. Se ele vazar, gere outro: o antigo para de funcionar.</p>
+              {owner && (
+                <div className="flex flex-wrap gap-2">
+                  <form action={rotateCalendarToken}><Button variant="secondary">Gerar novo link</Button></form>
+                  <form action={rotateCalendarToken}><input type="hidden" name="off" value="1" /><Button variant="ghost" className="text-danger">Desligar</Button></form>
+                </div>
+              )}
+            </div>
+          ) : owner ? (
+            <form action={rotateCalendarToken} className="mt-4"><SubmitButton variant="secondary" pendingText="Gerando…">Gerar link do calendário</SubmitButton></form>
+          ) : <p className="mt-3 text-sm text-muted">Só o titular da conta pode gerar o link.</p>}
         </Card>
       </div>
     </>

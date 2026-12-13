@@ -298,7 +298,9 @@ test("admin vê como qualquer profissão (prévia), como recepção e como visit
   // Recepção da psicóloga: não vê o prontuário (sigilo do perfil).
   await page.getByRole("group", { name: "Ana Ribeiro" }).getByRole("button", { name: "Recepção" }).click();
   await expect(page).toHaveURL(/\/app$/);
+  // A agenda de demonstração começa amanhã: no domingo, a semana corrente fica vazia.
   await page.goto("/app/agenda?ver=lista");
+  if (!(await page.locator('a[href^="/app/atendimentos/"]').count())) await page.getByRole("link", { name: "Próxima semana" }).click();
   await page.locator('a[href^="/app/atendimentos/"]').first().click();
   await expect(page.getByText(/Seu papel não tem acesso ao registro/)).toBeVisible();
   await page.getByRole("button", { name: "Voltar ao admin" }).click();

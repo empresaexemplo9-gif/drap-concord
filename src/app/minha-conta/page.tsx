@@ -3,7 +3,8 @@ import { Alert, Badge, Button, ButtonLink, Card, EmptyState, PageHeader } from "
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { dateLong, fmt, modalityLabel, statusLabel, statusTone, time } from "@/lib/format";
-import { cancel, confirm, markRead } from "./actions";
+import { confirm, leaveWaitlistClient, markRead } from "./actions";
+import { PERIODS } from "@/lib/waitlist";
 import { directionLinks } from "@/lib/directions";
 
 export const metadata = { title: "Meus agendamentos" };
@@ -12,16 +13,19 @@ const okMsg: Record<string, string> = {
   cancelado: "Cancelado. O profissional foi avisado.",
   remarcado: "Remarcado! O profissional foi avisado.",
   avaliado: "Obrigado pela avaliação! Ela aparece após moderação.",
+  lista: "Você está na lista de espera. Avisamos aqui (e por e-mail, quando disponível) assim que abrir um horário.",
+  "saiu-lista": "Você saiu da lista de espera.",
 };
 
-export default async function MinhaConta({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; bemvindo?: string; convite?: string }> }) {
+export default async function MinhaConta({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; bemvindo?: string; convite?: string; senha?: string }> }) {
   const user = await requireUser(["CLIENT"]);
-  const { ok, erro, bemvindo, convite } = await searchParams;
+  const { ok, erro, bemvindo, convite, senha } = await searchParams;
+  const waitlist = await db.waitlistEntry.findMany({ where: { client: { userId: user.id }, status: { in: ["WAITING", "NOTIFIED"] } }, include: { service: { select: { id: true, name: true } }, professional: { select: { displayName: true, slug: true, timezone: true } } }, orderBy: { createdAt: "asc" } });
   const mine = await db.client.findMany({ where: { userId: user.id }, include: { org: { include: { professionals: { select: { displayName: true, slug: true }, orderBy: { createdAt: "asc" }, take: 1 } } } } });
   const pros = mine.flatMap((c) => c.org.professionals);
   const appts = await db.appointment.findMany({
     where: { client: { userId: user.id }, status: { not: "RESCHEDULED" } },
-    include: { service: true, professional: true, client: { include: { reviews: { select: { id: true } } } } },
+    include: { service: true, professional: true, review: { select: { id: true } } },
     orderBy: { startsAt: "asc" },
   });
   const now = new Date();
@@ -41,6 +45,7 @@ export default async function MinhaConta({ searchParams }: { searchParams: Promi
         </div>
       )}
       {ok && okMsg[ok] && <div className="mb-4"><Alert tone="success">{okMsg[ok]}</Alert></div>}
+      {senha && <div className="mb-4"><Alert tone="success">Senha redefinida. Você já está conectado(a).</Alert></div>}
       {erro && <div className="mb-4"><Alert tone="danger">{erro}</Alert></div>}
 
       {notifications.length > 0 && (
@@ -93,12 +98,35 @@ export default async function MinhaConta({ searchParams }: { searchParams: Promi
                     <form action={confirm}><input type="hidden" name="id" value={a.id} /><Button className="w-full">Confirmar</Button></form>
                   ) : <span className="inline-flex min-h-11 items-center justify-center rounded-xl bg-success-bg text-sm font-semibold text-success">✓ Confirmado</span>}
                   <ButtonLink href={`/minha-conta/remarcar/${a.id}`} variant="secondary">Reagendar</ButtonLink>
-                  <form action={cancel}><input type="hidden" name="id" value={a.id} /><Button variant="danger" className="w-full">Cancelar</Button></form>
+                  <ButtonLink href={`/minha-conta/cancelar/${a.id}`} variant="danger">Cancelar</ButtonLink>
                 </div>
+                <a href={`/api/agendamentos/${a.id}/ics`} className="mt-3 inline-flex min-h-9 items-center text-sm font-semibold text-primary">Adicionar ao meu calendário</a>
               </Card>
             );
           })}
         </div>
+      )}
+
+      {waitlist.length > 0 && (
+        <section className="mt-10" aria-label="Lista de espera">
+          <h2 className="mb-3 text-xl font-semibold">Lista de espera</h2>
+          <ul className="grid gap-3 lg:grid-cols-2">
+            {waitlist.map((w) => (
+              <li key={w.id}>
+                <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div className="min-w-0 text-sm">
+                    <p className="font-semibold">{w.service.name} com {w.professional.displayName}</p>
+                    <p className="text-muted">{PERIODS[w.period as keyof typeof PERIODS] ?? ""} · até {fmt(w.toDate, "dd/MM", w.professional.timezone)}{w.status === "NOTIFIED" && " · avisamos você de um horário"}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <ButtonLink href={`/p/${w.professional.slug}/agendar?servico=${w.service.id}`} variant="secondary">Ver horários</ButtonLink>
+                    <form action={leaveWaitlistClient}><input type="hidden" name="id" value={w.id} /><Button variant="ghost" className="text-muted">Sair</Button></form>
+                  </div>
+                </Card>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {past.length > 0 && (
@@ -109,7 +137,7 @@ export default async function MinhaConta({ searchParams }: { searchParams: Promi
               <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <span className="min-w-0 flex-1"><strong>{a.service.name}</strong> <span className="text-muted">· {a.professional.displayName} · {fmt(a.startsAt, "dd/MM/yyyy", a.professional.timezone)}</span></span>
                 <Badge tone={statusTone[a.status]}>{statusLabel[a.status]}</Badge>
-                {a.status === "DONE" && <Link href={`/minha-conta/avaliar/${a.id}`} className="font-semibold text-primary">Avaliar</Link>}
+                {a.status === "DONE" && (a.review ? <span className="text-muted">Avaliado</span> : <Link href={`/minha-conta/avaliar/${a.id}`} className="font-semibold text-primary">Avaliar</Link>)}
               </li>
             ))}
           </ul>

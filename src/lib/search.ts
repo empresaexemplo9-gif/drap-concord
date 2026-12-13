@@ -24,7 +24,7 @@ export async function searchProfessionals(p: SearchParams) {
 
   const where: Prisma.ProfessionalWhereInput = {
     isPublic: true,
-    user: { isSandbox: false },
+    user: { isSandbox: false, disabledAt: null },
     ...(near ? { latitude: { not: null }, longitude: { not: null } } : {}),
     ...(profileIds ? { profileId: { in: profileIds } } : {}),
     ...(p.cidade ? { city: { contains: p.cidade.trim(), mode: "insensitive" } } : {}),

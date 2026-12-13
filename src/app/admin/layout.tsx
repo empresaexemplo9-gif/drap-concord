@@ -11,17 +11,16 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <header className="border-b border-line bg-surface">
         <div className="gutter flex flex-wrap items-center justify-between gap-3 py-4">
           <div className="flex items-center gap-3"><Brand href="/admin/perfis" /><span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-on-primary">Admin</span></div>
-          <nav className="flex items-center gap-1 text-sm font-medium">
+          <nav aria-label="Administração" className="flex flex-wrap items-center gap-0.5 text-sm font-medium">
             <ThemeToggle />
-            <Link href="/admin/perfis" className="inline-flex min-h-11 items-center rounded-xl px-3 hover:bg-card">Perfis profissionais</Link>
-            <Link href="/admin/temas" className="inline-flex min-h-11 items-center rounded-xl px-3 hover:bg-card">Temas</Link>
-            <Link href="/admin/moderacao" className="inline-flex min-h-11 items-center rounded-xl px-3 hover:bg-card">Moderação</Link>
-            <Link href="/admin/ver-como" className="inline-flex min-h-11 items-center rounded-xl px-3 hover:bg-card">Ver como</Link>
+            {([["/admin", "Visão geral"], ["/admin/perfis", "Perfis profissionais"], ["/admin/temas", "Temas"], ["/admin/moderacao", "Moderação"], ["/admin/usuarios", "Usuários"], ["/admin/organizacoes", "Organizações"], ["/admin/auditoria", "Auditoria"], ["/admin/integracoes", "Integrações"], ["/admin/ver-como", "Ver como"], ["/admin/conta", "Conta"]] as const).map(([href, label]) => (
+              <Link key={href} href={href} className="inline-flex min-h-11 items-center rounded-xl px-3 hover:bg-card">{label}</Link>
+            ))}
             <form action={logout}><button className="min-h-11 rounded-xl px-3 text-muted hover:bg-card">Sair</button></form>
           </nav>
         </div>
       </header>
-      <main className="gutter py-8">{children}</main>
+      <main id="conteudo" className="gutter py-8">{children}</main>
     </div>
   );
 }

@@ -90,6 +90,8 @@ model User {
   // Conta de prévia criada pelo admin para ver a plataforma como uma profissão
   // ou papel de equipe. Não faz login, não aparece na vitrine nem em listas.
   isSandbox    Boolean   @default(false)
+  // Conta suspensa pelo admin da plataforma: não entra e as sessões abertas caem.
+  disabledAt   DateTime?
   createdAt    DateTime  @default(now())
 
   sessions      Session[]
@@ -101,6 +103,30 @@ model User {
   callsOwned    CallRoom[]
   calls         CallParticipant[]
   events        RealtimeEvent[]
+  passwordResets PasswordReset[]
+}
+
+/// Pedido de redefinição de senha. O id é o sha256 do token (o token em si nunca é guardado).
+model PasswordReset {
+  id          String    @id
+  userId      String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  // Quem gerou: o próprio titular (null) ou um admin da plataforma (suporte).
+  createdById String?
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Limite de requisições compartilhado entre instâncias (login, cadastro, buscas).
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
 }
 
 model Session {
@@ -132,6 +158,10 @@ model Organization {
   auditLogs     AuditLog[]
   triages       TriageResponse[]
   invites       Invite[]
+  waitlist      WaitlistEntry[]
+  followUps     FollowUp[]
+  charges       Charge[]
+  expenses      Expense[]
 }
 
 model Membership {
@@ -214,6 +244,8 @@ model Professional {
   serviceRadiusKm  Int?
   timezone         String   @default("America/Sao_Paulo")
   bufferMin        Int      @default(0)
+  // Token do link de calendário (iCal) para assinar a agenda em Google/Outlook/Apple.
+  calendarToken    String?  @unique
   createdAt        DateTime @default(now())
 
   org          Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -229,6 +261,9 @@ model Professional {
   triages      TriageResponse[]
   invites      Invite[]
   brandAssets  BrandAsset[]
+  waitlist     WaitlistEntry[]
+  followUps    FollowUp[]
+  charges      Charge[]
 
   @@index([orgId])
 }
@@ -264,6 +299,7 @@ model Service {
   org          Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
   professional Professional  @relation(fields: [professionalId], references: [id], onDelete: Cascade)
   appointments Appointment[]
+  waitlist     WaitlistEntry[]
 
   @@index([orgId])
 }
@@ -312,6 +348,9 @@ model Client {
   ruleEvents   RuleEvent[]
   triages      TriageResponse[]
   invites      Invite[]
+  waitlist     WaitlistEntry[]
+  followUps    FollowUp[]
+  charges      Charge[]
 
   @@unique([orgId, userId])
   @@index([orgId])
@@ -330,6 +369,9 @@ model Appointment {
   notes          String?
   cancelReason   String?
   rescheduledToId String?
+  // Atendimentos criados juntos como série recorrente compartilham o seriesId.
+  seriesId       String?
+  reminderSentAt DateTime?
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
@@ -340,10 +382,13 @@ model Appointment {
   records      AttendanceRecord[]
   triage       TriageResponse?
   calls        CallRoom[]
+  review       Review?
+  charge       Charge?
 
   @@index([orgId, startsAt])
   @@index([professionalId, startsAt])
   @@index([clientId])
+  @@index([seriesId])
 }
 
 model AttendanceRecord {
@@ -419,12 +464,17 @@ model Review {
   id             String       @id @default(cuid())
   professionalId String
   clientId       String
+  // Avaliação verificada: ligada a um atendimento realizado, uma por atendimento.
+  appointmentId  String?      @unique
   rating         Int
   comment        String?
   status         ReviewStatus @default(PENDING)
   createdAt      DateTime     @default(now())
   professional   Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
   client         Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  appointment    Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([professionalId, status])
 }
 
 model Consent {
@@ -449,6 +499,105 @@ model AuditLog {
   org       Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId, createdAt])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+// ---------- Lista de espera, acompanhamentos e financeiro ----------
+
+/// Pessoa que quer um horário mais cedo (ou qualquer horário) com o profissional.
+/// Quando um horário compatível é liberado, ela é avisada para agendar.
+model WaitlistEntry {
+  id             String    @id @default(cuid())
+  orgId          String
+  professionalId String
+  clientId       String
+  serviceId      String
+  // Janela desejada (datas no fuso do profissional, guardadas em UTC).
+  fromDate       DateTime
+  toDate         DateTime
+  // ANY | MORNING | AFTERNOON | EVENING
+  period         String    @default("ANY")
+  // WAITING | NOTIFIED | BOOKED | CANCELED | EXPIRED
+  status         String    @default("WAITING")
+  note           String?
+  notifiedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  professional Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  service      Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([professionalId, status])
+  @@index([clientId])
+}
+
+/// Acompanhamento (tarefa) ligado a um cliente: retorno, contato, pendência.
+model FollowUp {
+  id             String    @id @default(cuid())
+  orgId          String
+  professionalId String
+  clientId       String
+  title          String
+  dueAt          DateTime
+  doneAt         DateTime?
+  // MANUAL | RULE | INSIGHT
+  source         String    @default("MANUAL")
+  createdById    String?
+  createdAt      DateTime  @default(now())
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  professional Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, doneAt, dueAt])
+  @@index([clientId])
+}
+
+/// Conta a receber. É um REGISTRO ADMINISTRATIVO: a plataforma não processa
+/// pagamentos; o profissional anota quando e como recebeu.
+model Charge {
+  id             String    @id @default(cuid())
+  orgId          String
+  professionalId String
+  clientId       String
+  appointmentId  String?   @unique
+  description    String
+  amountCents    Int
+  dueAt          DateTime
+  // OPEN | PAID | CANCELED
+  status         String    @default("OPEN")
+  paidAt         DateTime?
+  // PIX | CARD | CASH | TRANSFER | OTHER
+  method         String?
+  note           String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  professional Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  appointment  Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status, dueAt])
+  @@index([clientId])
+}
+
+/// Despesa do negócio (registro administrativo).
+model Expense {
+  id          String   @id @default(cuid())
+  orgId       String
+  description String
+  category    String
+  amountCents Int
+  paidAt      DateTime
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, paidAt])
 }
 
 // Triagem inicial respondida pelo cliente (ou pelo profissional) para um tipo

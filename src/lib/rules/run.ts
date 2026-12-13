@@ -2,6 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
+import { createFollowUp } from "@/lib/followups";
+import { onSlotFreed } from "@/lib/waitlist";
 import type { RuleAction } from "@/lib/profiles/schema";
 import { evaluateNoShow, evaluateDaysWithoutReturn, type RuleLike, type RuleOutcome } from "./engine";
 
@@ -25,18 +27,25 @@ export async function executeAction(
       await notify(client.userId, "Mensagem do seu profissional", message, "/minha-conta");
       return null;
     case "NOTIFY_PROFESSIONAL":
-    case "OPEN_TASK":
       await notify(ctx.professionalUserId, "Regra automática", message, `/app/clientes/${client.id}`);
       return null;
+    case "OPEN_TASK": {
+      // Vira um acompanhamento em aberto na ficha (e não só um aviso que some).
+      const pro = await db.professional.findFirst({ where: { orgId: ctx.orgId, userId: ctx.professionalUserId }, select: { id: true } });
+      if (pro) await createFollowUp(ctx.orgId, { professionalId: pro.id, clientId: client.id, title: message, dueAt: new Date(), source: "RULE" });
+      await notify(ctx.professionalUserId, "Novo acompanhamento", message, `/app/clientes/${client.id}`);
+      return null;
+    }
     case "CANCEL_FUTURE": {
       const future = await db.appointment.findMany({
         where: { orgId: ctx.orgId, clientId: client.id, startsAt: { gt: new Date() }, status: { in: ["PENDING", "CONFIRMED"] } },
       });
       await db.appointment.updateMany({
-        where: { id: { in: future.map((a) => a.id) } },
+        where: { id: { in: future.map((a) => a.id) }, orgId: ctx.orgId },
         data: { status: "CANCELED_BY_PROFESSIONAL", cancelReason: "Regra automática de faltas" },
       });
       await notify(client.userId, "Atendimentos cancelados", `Seus próximos atendimentos foram cancelados. Fale com o profissional para retomar.`, "/minha-conta");
+      for (const a of future) await onSlotFreed(a.professionalId, a.startsAt);
       return { appointments: future.map((a) => ({ id: a.id, status: a.status })) };
     }
     case "BLOCK_BOOKING": {
@@ -88,22 +97,40 @@ export async function onNoShow(appointmentId: string) {
   return outcomes;
 }
 
-/** Varredura diária (cron/job): gatilho "X dias sem retorno". */
+/**
+ * Varredura diária (cron/job): gatilho "X dias sem retorno".
+ * Dispara quando a pessoa completou os N dias (>=, para não perder ninguém se
+ * o job falhar um dia) e só uma vez por período sem retorno: se a regra já
+ * disparou para aquela pessoa depois do último atendimento, não repete.
+ */
 export async function runDailyRules(now = new Date()) {
-  const rules = await db.rule.findMany({ where: { trigger: "DAYS_WITHOUT_RETURN", enabled: true }, include: { professional: true } });
+  const rules = await db.rule.findMany({ where: { trigger: "DAYS_WITHOUT_RETURN", enabled: true }, include: { professional: { include: { user: { select: { disabledAt: true } } } } } });
   let fired = 0;
   for (const rule of rules) {
-    const clients = await db.client.findMany({ where: { orgId: rule.orgId } });
-    for (const c of clients) {
-      const last = await db.appointment.findFirst({
-        where: { clientId: c.id, professionalId: rule.professionalId, status: "DONE" },
-        orderBy: { startsAt: "desc" },
-      });
-      const future = await db.appointment.count({
-        where: { clientId: c.id, startsAt: { gt: now }, status: { in: ["PENDING", "CONFIRMED"] } },
-      });
-      const outcomes = evaluateDaysWithoutReturn([toRuleLike(rule)], last?.startsAt ?? null, future > 0, { clientName: c.name, now });
-      await persistOutcomes(outcomes, { orgId: rule.orgId, professionalUserId: rule.professional.userId, clientId: c.id });
+    if (rule.professional.user.disabledAt) continue;
+    const days = (rule.conditions as { days?: number }).days;
+    if (!days) continue;
+    // Uma consulta por regra: último atendimento realizado e próximos agendados de cada cliente.
+    const [lastDone, future, already] = await Promise.all([
+      db.appointment.groupBy({ by: ["clientId"], where: { orgId: rule.orgId, professionalId: rule.professionalId, status: "DONE" }, _max: { startsAt: true } }),
+      db.appointment.groupBy({ by: ["clientId"], where: { orgId: rule.orgId, startsAt: { gt: now }, status: { in: ["PENDING", "CONFIRMED"] } }, _count: true }),
+      db.ruleEvent.groupBy({ by: ["clientId"], where: { ruleId: rule.id }, _max: { createdAt: true } }),
+    ]);
+    const hasFuture = new Set(future.map((f) => f.clientId));
+    const lastFired = new Map(already.map((a) => [a.clientId, a._max.createdAt]));
+    const due = lastDone.filter((l) => {
+      const last = l._max.startsAt;
+      if (!last || hasFuture.has(l.clientId)) return false;
+      const fire = lastFired.get(l.clientId);
+      return !(fire && fire > last);
+    });
+    if (!due.length) continue;
+    const clients = new Map((await db.client.findMany({ where: { orgId: rule.orgId, id: { in: due.map((d) => d.clientId) } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]));
+    for (const d of due) {
+      const name = clients.get(d.clientId);
+      if (!name) continue;
+      const outcomes = evaluateDaysWithoutReturn([toRuleLike(rule)], d._max.startsAt, false, { clientName: name, now });
+      await persistOutcomes(outcomes, { orgId: rule.orgId, professionalUserId: rule.professional.userId, clientId: d.clientId });
       fired += outcomes.length;
     }
   }

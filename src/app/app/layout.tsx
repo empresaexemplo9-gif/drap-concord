@@ -11,52 +11,61 @@ import { BrandMark } from "@/components/brand-mark";
 import { logoUrl, parseBrand } from "@/lib/brand";
 import { themeForProfessional } from "@/lib/themes/load";
 import { DemoBanner } from "@/components/demo-banner";
+import { can, memberRoleLabel, type Permission } from "@/lib/permissions";
 
-const items: NavItem[] = [
-  { href: "/app", label: "Hoje", icon: "home" },
-  { href: "/app/agenda", label: "Agenda", icon: "calendar" },
-  { href: "/app/clientes", label: "Clientes", icon: "users" },
-  { href: "/app/chamadas", label: "Chamadas", icon: "phone" },
-  { href: "/app/regras", label: "Regras", icon: "bolt" },
-  { href: "/app/servicos", label: "Serviços", icon: "briefcase" },
-  { href: "/app/horarios", label: "Horários", icon: "clock" },
-  { href: "/app/relatorios", label: "Relatórios", icon: "chart" },
-  { href: "/app/perfil", label: "Meu perfil", icon: "user" },
-  { href: "/app/marca", label: "Minha marca", icon: "brush" },
-  { href: "/app/atendimento", label: "Como atendo", icon: "sliders" },
-  { href: "/app/convites", label: "Convidar clientes", icon: "invite" },
-  { href: "/vitrine", label: "Vitrine pública", icon: "store" },
+type Item = NavItem & { perm?: Permission };
+
+const items: Item[] = [
+  { href: "/app", label: "Hoje", icon: "home", group: "Dia a dia" },
+  { href: "/app/agenda", label: "Agenda", icon: "calendar", group: "Dia a dia" },
+  { href: "/app/clientes", label: "Clientes", icon: "users", group: "Dia a dia" },
+  { href: "/app/lista-de-espera", label: "Lista de espera", icon: "hourglass", group: "Dia a dia", perm: "agenda.manage" },
+  { href: "/app/chamadas", label: "Chamadas", icon: "phone", group: "Dia a dia", perm: "calls.use" },
+  { href: "/app/assistente", label: "Assistente", icon: "spark", group: "Gestão", perm: "insights.view" },
+  { href: "/app/financeiro", label: "Financeiro", icon: "wallet", group: "Gestão", perm: "finance.view" },
+  { href: "/app/relatorios", label: "Relatórios", icon: "chart", group: "Gestão", perm: "reports.view" },
+  { href: "/app/regras", label: "Regras", icon: "bolt", group: "Gestão", perm: "rules.manage" },
+  { href: "/app/servicos", label: "Serviços", icon: "briefcase", group: "Configurar", perm: "services.manage" },
+  { href: "/app/horarios", label: "Horários", icon: "clock", group: "Configurar", perm: "schedule.manage" },
+  { href: "/app/atendimento", label: "Como atendo", icon: "sliders", group: "Configurar", perm: "profile.manage" },
+  { href: "/app/perfil", label: "Meu perfil", icon: "user", group: "Configurar", perm: "profile.manage" },
+  { href: "/app/marca", label: "Minha marca", icon: "brush", group: "Configurar", perm: "profile.manage" },
+  { href: "/app/convites", label: "Convidar clientes", icon: "invite", group: "Configurar", perm: "invites.manage" },
+  { href: "/app/conta", label: "Conta e senha", icon: "lock", group: "Configurar" },
+  { href: "/vitrine", label: "Vitrine pública", icon: "store", group: "Plataforma" },
 ];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user, professional } = await requireProfessional();
-  const [unread, theme, logo] = await Promise.all([
+  const { user, professional, memberRole, orgId } = await requireProfessional();
+  const [unread, theme, logo, waiting] = await Promise.all([
     db.notification.count({ where: { userId: user.id, readAt: null } }),
     themeForProfessional(professional),
     logoUrl(professional.id),
+    db.waitlistEntry.count({ where: { orgId, status: { in: ["WAITING", "NOTIFIED"] } } }),
   ]);
+  const allowed = items.filter((it) => !it.perm || can(memberRole, it.perm)).map((it) => (it.href === "/app/lista-de-espera" ? { ...it, badge: waiting } : it));
+  const canBook = can(memberRole, "agenda.manage");
   const brandName = parseBrand(professional.brand).businessName ?? professional.displayName;
   const mobile: NavItem[] = [
-    items[0],
-    items[1],
-    items[2],
-    items[3],
+    ...allowed.filter((it) => ["/app", "/app/agenda", "/app/clientes"].includes(it.href)),
+    ...(can(memberRole, "finance.view") && !canBook ? allowed.filter((it) => it.href === "/app/financeiro") : allowed.filter((it) => it.href === "/app/assistente")),
     { href: "/app/mais", label: "Mais", icon: "more" },
   ];
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[248px_1fr]">
       <ProfessionTheme theme={theme} />
-      <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r border-line bg-surface px-4 py-6 md:flex">
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-xl focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:shadow-soft">Pular para o conteúdo</a>
+      <aside className="sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-line bg-surface px-4 py-6 md:flex">
         <Link href="/app" className="flex items-center gap-3" aria-label={`${brandName}, início`}>
           <BrandMark name={brandName} logoUrl={logo} size={40} />
           <span className="min-w-0 truncate font-serif text-lg font-semibold leading-tight">{brandName}</span>
         </Link>
-        <ButtonLink href="/app/agendar" className="w-full">+ Novo agendamento</ButtonLink>
-        <SideNav items={items} />
-        <div className="mt-auto space-y-1 text-sm">
-          <p className="truncate px-3 font-medium">{professional.displayName}</p>
-          <p className="px-3 text-xs font-semibold text-accent">{accessLabel.PROFESSIONAL}</p>
+        {canBook && <ButtonLink href="/app/agendar" className="w-full shrink-0">+ Novo agendamento</ButtonLink>}
+        <SideNav items={allowed} />
+        <div className="mt-auto space-y-1 pt-4 text-sm">
+          <p className="truncate px-3 font-medium">{memberRole === "OWNER" ? professional.displayName : user.name}</p>
+          <p className="px-3 text-xs font-semibold text-accent">{memberRole === "OWNER" ? accessLabel.PROFESSIONAL : `Equipe · ${memberRoleLabel[memberRole]}`}</p>
           <p className="px-3 text-xs text-muted">na DRAP Concord</p>
           <form action={logout}>
             <button className="min-h-11 w-full rounded-xl px-3 text-left text-muted hover:bg-card/60">Sair</button>
@@ -84,8 +93,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         </header>
         </div>
-        <main className="gutter pb-28 pt-6 md:pb-12">{children}</main>
-        <Link href="/app/agendar" className="fixed bottom-20 right-4 z-30 inline-flex size-14 items-center justify-center rounded-full bg-primary text-2xl text-on-primary shadow-soft md:hidden" aria-label="Novo agendamento">+</Link>
+        <main id="conteudo" tabIndex={-1} className="gutter pb-28 pt-6 outline-none md:pb-12">{children}</main>
+        {canBook && <Link href="/app/agendar" className="fixed bottom-20 right-4 z-30 inline-flex size-14 items-center justify-center rounded-full bg-primary text-2xl text-on-primary shadow-soft md:hidden" aria-label="Novo agendamento">+</Link>}
       </div>
       <BottomNav items={mobile} />
     </div>

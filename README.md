@@ -38,21 +38,36 @@ A plataforma é aberta: qualquer pessoa busca, compara, vê perfis, avaliações
 
 ## As 4 interfaces
 
-- **Vitrine pública** (`/`, `/p/[slug]`): busca por serviço, cidade, categoria, modalidade, preço e disponibilidade; página do profissional com selo de registro verificado, serviços, avaliações e horários livres; agendamento da 1ª consulta em 3 passos com pré-cadastro, formulário prévio do perfil e consentimento LGPD.
-- **App do profissional** (`/app`): Hoje, agenda (semana e lista), novo agendamento/encaixe, detalhe do atendimento com status e registro (ficha dinâmica do perfil), clientes com linha do tempo/tags/funil/notas, serviços e preços, horários e bloqueios, regras automáticas com aprovação e desfazer, relatórios, perfil público e terminologia própria, notificações.
-- **Portal do cliente** (`/minha-conta`): confirmar, reagendar (só horários livres) e cancelar respeitando a política do perfil, histórico, avaliação, baixar ou excluir seus dados.
-- **Painel admin** (`/admin`): criar, duplicar, editar (JSON com validação), enviar para validação e publicar perfis com histórico de versões; moderação de avaliações e verificação de registros.
+- **Vitrine pública** (`/`, `/p/[slug]`, `/comparar`): busca por serviço, cidade, categoria, modalidade, preço e disponibilidade; mapa e globo; página do profissional com selo de registro verificado, serviços, avaliações verificadas e horários livres; comparação lado a lado; agendamento em 3 passos com pré-cadastro, triagem ou formulário prévio e consentimento LGPD; lista de espera.
+- **App do profissional** (`/app`): Hoje (agenda, pendências, lista de espera), agenda (semana e lista), novo agendamento com sugestões, encaixe e **série recorrente**, atendimento com status, histórico e registro (ficha dinâmica do perfil), clientes com linha do tempo, tags, funil, notas e **acompanhamentos**, **lista de espera**, **assistente da agenda**, **financeiro** (registro administrativo), relatórios, regras automáticas com aprovação e desfazer, serviços, horários, bloqueios e **calendário iCal**, perfil público, marca, convites, conta e senha.
+- **Portal do cliente** (`/minha-conta`): confirmar, reagendar (só horários livres), cancelar com confirmação respeitando a política do perfil, adicionar ao calendário, lista de espera, histórico, avaliação, trocar senha, baixar ou excluir seus dados.
+- **Painel admin** (`/admin`): visão geral de uso; perfis profissionais (criar, duplicar, editar em JSON validado, validar e publicar com histórico de versões); temas; moderação de avaliações e verificação de registros; usuários (suspender, reativar, link de nova senha); organizações e planos; log de auditoria; integrações; "ver como".
+
+## Equipe e permissões
+
+Cada organização tem papéis (titular, profissional, recepção, financeiro) com uma matriz de permissões única (`src/lib/permissions.ts`), aplicada em todas as ações do servidor. Recepção cuida da agenda sem ver o financeiro nem escrever o registro; financeiro vê finanças e relatórios sem mexer na agenda. O sigilo do registro de atendimento continua sendo definido pelo Perfil Profissional.
+
+## O que é integração de verdade e o que não é
+
+A plataforma não simula integrações. Hoje estão ativos: notificações no app, calendário iCal, chamadas WebRTC e mapas. O **e-mail** (Resend) está pronto e liga quando `RESEND_API_KEY` e `EMAIL_FROM` são configurados. **Pagamentos, WhatsApp, push e emissão fiscal não estão integrados**: o financeiro é um registro administrativo e não movimenta dinheiro. O painel `/admin/integracoes` mostra a situação real do ambiente. Detalhes em [Integrações](docs/INTEGRACOES.md).
 
 ## Testes
 
 ```bash
-npm test          # unitários + integração (regras, horários, perfis, isolamento multi-tenant)
+npm test                       # unitários + integração (precisa do banco)
 npm run build && npm run e2e   # ponta a ponta no Chromium, desktop e celular
 ```
 
+- `npm test` cobre regras, horários, perfis, isolamento entre organizações, **concorrência na agenda** (20 reservas simultâneas no mesmo horário), séries, lista de espera, financeiro, permissões, senha, canal de e-mail (provedor simulado), calendário e o assistente.
+- O E2E precisa dos dados de demonstração (`npm run db:seed:demo`). Se a versão do Chromium baixada pelo Playwright não for a do ambiente, aponte para um Chromium instalado com `PW_CHROMIUM=/caminho/do/chromium`. Os testes de mapa dependem do serviço de endereços do OpenStreetMap (internet).
+- Rodando o E2E várias vezes seguidas na mesma máquina, defina `DEMO_LIMIT_PER_HOUR=1000` no `.env` (o limite de demonstrações por endereço fica no banco).
+
 ## Documentação
 
+- [Auditoria: o que foi encontrado, corrigido e o que falta](docs/AUDITORIA.md)
 - [Arquitetura e modelo de dados](docs/ARQUITETURA.md)
+- [Segurança e LGPD](docs/SEGURANCA.md)
+- [Integrações](docs/INTEGRACOES.md)
 - [Como adicionar uma nova profissão](docs/NOVA-PROFISSAO.md)
 - [Design system](docs/DESIGN.md)
 - [Implantação](docs/IMPLANTACAO.md)

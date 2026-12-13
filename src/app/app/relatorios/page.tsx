@@ -1,6 +1,6 @@
 import { addDays } from "date-fns";
 import { Card, PageHeader } from "@/components/ui";
-import { requireProfessional } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { money } from "@/lib/format";
 
@@ -16,7 +16,7 @@ function Bar({ label, value, max }: { label: string; value: number; max: number 
 }
 
 export default async function Relatorios({ searchParams }: { searchParams: Promise<{ dias?: string }> }) {
-  const { professional, orgId } = await requireProfessional();
+  const { professional, orgId } = await requirePermission("reports.view");
   const days = [30, 90, 365].includes(Number((await searchParams).dias)) ? Number((await searchParams).dias) : 30;
   const since = addDays(new Date(), -days);
   const appts = await db.appointment.findMany({

@@ -20,6 +20,7 @@ export default async function Entrar({ searchParams }: { searchParams: Promise<{
         <Field label="Senha" htmlFor="password">
           <Input id="password" name="password" type="password" autoComplete="current-password" required />
         </Field>
+        <p className="-mt-2 text-right text-sm"><Link href="/recuperar-senha" className="font-medium text-primary underline-offset-4 hover:underline">Esqueci minha senha</Link></p>
         <SubmitButton className="w-full" pendingText="Entrando…">Entrar</SubmitButton>
       </form>
       <p className="mt-6 text-center text-sm text-muted">
