@@ -65,7 +65,7 @@ export async function bookPublic(form: FormData) {
   if (!user) {
     const n = newAccount.safeParse(raw);
     if (!n.success) back(n.error.issues[0].message);
-    if (!rateLimit(`signup:${n.data!.email}`, 5)) back("Muitas tentativas. Aguarde alguns minutos.");
+    if (!(await rateLimit(`signup:${n.data!.email}`, 5))) back("Muitas tentativas. Aguarde alguns minutos.");
     if (await db.user.findUnique({ where: { email: n.data!.email } })) {
       back("Você já tem conta com esse e-mail. Entre para concluir o agendamento.");
     }

@@ -9,6 +9,8 @@ export type SlotInput = {
   days: number;
   availability: Window[];
   busy: Busy[];
+  /** Bloqueios da agenda (folgas, férias): valem exatamente o período, sem intervalo extra. */
+  blocked?: Busy[];
   durationMin: number;
   bufferMin?: number;
   stepMin?: number;
@@ -41,7 +43,8 @@ export function computeSlots(input: SlotInput): Date[] {
             start.getTime() < b.endsAt.getTime() + buffer * 60_000 &&
             end.getTime() + buffer * 60_000 > b.startsAt.getTime(),
         );
-        if (!clash) out.push(start);
+        const off = (input.blocked ?? []).some((b) => start < b.endsAt && end > b.startsAt);
+        if (!clash && !off) out.push(start);
       }
     }
   }

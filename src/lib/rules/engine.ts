@@ -87,7 +87,7 @@ export function evaluateNoShow(
     });
 }
 
-/** Clientes sem atendimento realizado há exatamente N dias (gatilho diário). */
+/** Clientes sem atendimento realizado há N dias ou mais (gatilho diário; quem chama garante que só dispara uma vez). */
 export function evaluateDaysWithoutReturn(
   rules: RuleLike[],
   lastDoneAt: Date | null,
@@ -97,6 +97,6 @@ export function evaluateDaysWithoutReturn(
   if (!lastDoneAt || hasFuture) return [];
   const days = Math.floor((ctx.now.getTime() - lastDoneAt.getTime()) / 86_400_000);
   return rules
-    .filter((r) => r.enabled && r.trigger === "DAYS_WITHOUT_RETURN" && r.conditions.days === days)
+    .filter((r) => r.enabled && r.trigger === "DAYS_WITHOUT_RETURN" && r.conditions.days !== undefined && days >= r.conditions.days)
     .map((rule) => plan(rule, { days, client: ctx.clientName }));
 }

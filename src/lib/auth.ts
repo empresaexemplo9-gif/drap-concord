@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { UserRole } from "@prisma/client";
 import { db } from "./db";
+import { can, type Permission } from "./permissions";
 
 const COOKIE = "concord_session";
 const TTL_DAYS = 30;
@@ -53,6 +54,8 @@ const getSession = cache(async () => {
   });
   if (!session || session.expiresAt < new Date()) return null;
   const real = session.user;
+  // Conta suspensa pelo admin: a sessão deixa de valer na hora.
+  if (real.disabledAt) return null;
   if (session.actAsUserId && real.role === "PLATFORM_ADMIN") {
     if (session.actAsUserId === VIEW_AS_VISITOR) return { id: session.id, real, acting: null };
     const acting = await db.user.findUnique({ where: { id: session.actAsUserId }, include: withRelations });
@@ -109,4 +112,19 @@ export async function requireProfessional() {
   const professional = team ? await db.professional.findFirst({ where: { orgId: team.orgId }, orderBy: { createdAt: "asc" } }) : null;
   if (!team || !professional) redirect("/onboarding");
   return { user, professional, orgId: team.orgId, memberRole: team.role };
+}
+
+/** Igual a requireProfessional, mas exige uma permissão do papel na equipe. */
+export async function requirePermission(permission: Permission) {
+  const ctx = await requireProfessional();
+  if (!can(ctx.memberRole, permission)) {
+    redirect(`/app?erro=${encodeURIComponent("Seu papel na equipe não permite essa ação.")}`);
+  }
+  return ctx;
+}
+
+/** Encerra as outras sessões do usuário (troca de senha, suspensão). */
+export async function revokeSessions(userId: string, keepCurrent = false) {
+  const token = keepCurrent ? (await cookies()).get(COOKIE)?.value : undefined;
+  await db.session.deleteMany({ where: { userId, ...(token ? { id: { not: hash(token) } } : {}) } });
 }

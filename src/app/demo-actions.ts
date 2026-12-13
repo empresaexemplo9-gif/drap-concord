@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createSession, destroySession, getImpersonator, getUser } from "@/lib/auth";
 import { cleanupDemos, createDemo, demoCounterpart, DEMO_TTL_HOURS, isDemoUser } from "@/lib/demo";
-import { rateLimit } from "@/lib/ratelimit";
+import { clientIp, rateLimit } from "@/lib/ratelimit";
 import { audit } from "@/lib/audit";
 
 const fail = (msg: string) => redirect(`/experimentar?${new URLSearchParams({ erro: msg })}`);
@@ -14,8 +14,8 @@ export async function startDemo(form: FormData) {
   const profileKey = String(form.get("perfil") ?? "");
   const name = String(form.get("nome") ?? "");
   if (await getImpersonator()) fail("Saia do \"Ver como\" do admin antes de abrir uma demonstração.");
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-  if (!rateLimit(`demo:${ip}`, 6, 60 * 60_000)) fail("Você abriu várias demonstrações seguidas. Tente de novo em alguns minutos.");
+  const ip = clientIp(await headers());
+  if (!(await rateLimit(`demo:${ip}`, Number(process.env.DEMO_LIMIT_PER_HOUR) || 6, 60 * 60_000))) fail("Você abriu várias demonstrações seguidas. Tente de novo em alguns minutos.");
 
   // Aproveita para apagar demonstrações vencidas.
   await cleanupDemos().catch(() => 0);

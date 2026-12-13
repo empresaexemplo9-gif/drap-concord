@@ -203,3 +203,63 @@ export async function viewAsTeam(form: FormData) {
   await audit({ userId: user.id, action: "admin.view_as.start", entity: "User", entityId: member.id, meta: { role } });
   redirect("/app");
 }
+
+// ---------- Usuários, organizações e planos ----------
+
+const PLANS = ["TRIAL", "ESSENTIAL", "PRO", "CLINIC"] as const;
+
+/** Suspende ou reativa uma conta. Suspender derruba as sessões abertas na hora. */
+export async function setUserDisabled(form: FormData) {
+  const user = await admin();
+  const id = str(form, "id");
+  const disable = str(form, "disable") === "1";
+  const back = `/admin/usuarios?q=${encodeURIComponent(str(form, "q"))}`;
+  if (id === user.id) redirect(`${back}&erro=${encodeURIComponent("Você não pode suspender a própria conta.")}`);
+  const target = await db.user.findUnique({ where: { id } });
+  if (!target) redirect(back);
+  if (disable && target.role === "PLATFORM_ADMIN" && (await db.user.count({ where: { role: "PLATFORM_ADMIN", disabledAt: null } })) <= 1) {
+    redirect(`${back}&erro=${encodeURIComponent("Precisa existir pelo menos um admin ativo.")}`);
+  }
+  await db.$transaction([
+    db.user.update({ where: { id }, data: { disabledAt: disable ? new Date() : null } }),
+    ...(disable ? [db.session.deleteMany({ where: { userId: id } }), db.professional.updateMany({ where: { userId: id }, data: { isPublic: false } })] : []),
+  ]);
+  await audit({ userId: user.id, action: disable ? "admin.user_suspended" : "admin.user_reactivated", entity: "User", entityId: id, meta: { reason: str(form, "reason").slice(0, 300) || null } });
+  redirect(`${back}&ok=${disable ? "suspenso" : "reativado"}`);
+}
+
+/** Gera um link de redefinição de senha para o suporte enviar ao titular (vale 1 hora, uso único). */
+export async function adminResetLink(form: FormData) {
+  const user = await admin();
+  const id = str(form, "id");
+  const target = await db.user.findUnique({ where: { id } });
+  if (!target || target.isSandbox) redirect("/admin/usuarios");
+  const { createResetLink } = await import("@/lib/password");
+  const link = await createResetLink(id, user.id);
+  await audit({ userId: user.id, action: "admin.reset_link_created", entity: "User", entityId: id });
+  redirect(`/admin/usuarios?q=${encodeURIComponent(target.email)}&link=${encodeURIComponent(link)}`);
+}
+
+export async function setOrgPlan(form: FormData) {
+  const user = await admin();
+  const id = str(form, "id");
+  const plan = str(form, "plan") as (typeof PLANS)[number];
+  if (!PLANS.includes(plan)) redirect("/admin/organizacoes");
+  const trial = str(form, "trialEndsAt");
+  const trialEndsAt = plan === "TRIAL" && /^\d{4}-\d{2}-\d{2}$/.test(trial) ? new Date(`${trial}T23:59:59Z`) : plan === "TRIAL" ? undefined : null;
+  const before = await db.organization.findUnique({ where: { id }, select: { plan: true } });
+  if (!before) redirect("/admin/organizacoes");
+  await db.organization.update({ where: { id }, data: { plan, ...(trialEndsAt !== undefined ? { trialEndsAt } : {}) } });
+  await audit({ orgId: id, userId: user.id, action: "admin.plan_changed", entity: "Organization", entityId: id, meta: { from: before.plan, to: plan } });
+  redirect(`/admin/organizacoes?q=${encodeURIComponent(str(form, "q"))}&ok=plano`);
+}
+
+/** Oculta ou volta a exibir um profissional na vitrine (moderação). */
+export async function setProfessionalPublic(form: FormData) {
+  const user = await admin();
+  const id = str(form, "id");
+  const isPublic = str(form, "public") === "1";
+  await db.professional.update({ where: { id }, data: { isPublic } });
+  await audit({ userId: user.id, action: isPublic ? "admin.professional_listed" : "admin.professional_unlisted", entity: "Professional", entityId: id, meta: { reason: str(form, "reason").slice(0, 300) || null } });
+  redirect(`/admin/organizacoes?q=${encodeURIComponent(str(form, "q"))}&ok=${isPublic ? "listado" : "oculto"}`);
+}

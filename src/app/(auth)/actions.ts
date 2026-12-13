@@ -5,12 +5,15 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { createSession, destroySession, hashPassword, verifyPassword } from "@/lib/auth";
-import { failures } from "@/lib/ratelimit";
+import { clientIp, failures, rateLimit } from "@/lib/ratelimit";
 import { audit } from "@/lib/audit";
 import { acceptInvite } from "@/lib/invites";
 
 const back = (path: string, msg: string, extra: Record<string, string> = {}) =>
   redirect(`${path}?${new URLSearchParams({ erro: msg, ...extra })}`);
+
+// Hash de uma senha aleatória descartada: só para igualar o tempo de resposta.
+const DUMMY_HASH = "$2b$10$fqzcI3mNdsqh/rbSvX1jEeWPume3o8CpIKhuZrfDdIRRMQSrMl0am";
 
 const safeNext = (n: unknown) => (typeof n === "string" && n.startsWith("/") && !n.startsWith("//") ? n : null);
 
@@ -19,15 +22,21 @@ export async function login(form: FormData) {
   const password = String(form.get("password") ?? "");
   const next = safeNext(form.get("next"));
   const convite = String(form.get("convite") ?? "");
-  const ip = (await headers()).get("x-forwarded-for") ?? "local";
-  const key = `login:${ip}:${email}`;
-  if (failures.blocked(key)) back("/entrar", "Muitas tentativas erradas. Aguarde alguns minutos.");
+  const ip = clientIp(await headers());
+  // Duas travas: por conta (força bruta distribuída) e por endereço (varredura de contas).
+  const key = `login:${email}`;
+  const ipKey = `login-ip:${ip}`;
+  if ((await failures.blocked(key)) || (await failures.blocked(ipKey, 40))) back("/entrar", "Muitas tentativas erradas. Aguarde alguns minutos.");
   const user = await db.user.findUnique({ where: { email }, include: { professional: true } });
-  if (!user || user.isSandbox || !(await verifyPassword(password, user.passwordHash))) {
-    failures.add(key);
+  // Compara sempre com um hash (mesmo sem usuário) para o tempo de resposta não revelar se a conta existe.
+  const okPassword = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
+  if (!user || user.isSandbox || !okPassword) {
+    await failures.add(key);
+    await failures.add(ipKey);
     back("/entrar", "E-mail ou senha incorretos.", next ? { next } : {});
   }
-  failures.clear(key);
+  if (user!.disabledAt) back("/entrar", "Esta conta está suspensa. Fale com o suporte da DRAP.");
+  await failures.clear(key);
   await createSession(user!.id);
   await audit({ userId: user!.id, action: "auth.login", entity: "User", entityId: user!.id });
   if (convite) {
@@ -56,6 +65,7 @@ export async function signupProfessional(form: FormData) {
   const parsed = signupSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) back("/cadastro", parsed.error.issues[0].message);
   const { name, email, password } = parsed.data!;
+  if (!(await rateLimit(`signup-ip:${clientIp(await headers())}`, 20, 60 * 60_000))) back("/cadastro", "Muitas tentativas. Aguarde alguns minutos.");
   if (await db.user.findUnique({ where: { email } })) back("/cadastro", "Já existe uma conta com esse e-mail. Entre com sua senha.");
   const user = await db.user.create({
     data: {
@@ -87,9 +97,7 @@ export async function signupClient(form: FormData) {
   const parsed = clientSignupSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) back(backTo, parsed.error.issues[0].message);
   const { name, email, phone, password } = parsed.data!;
-  const ip = (await headers()).get("x-forwarded-for") ?? "local";
-  if (failures.blocked(`signup:${ip}`, 20)) back(backTo, "Muitas tentativas. Aguarde alguns minutos.");
-  failures.add(`signup:${ip}`, 60 * 60_000);
+  if (!(await rateLimit(`signup-ip:${clientIp(await headers())}`, 20, 60 * 60_000))) back(backTo, "Muitas tentativas. Aguarde alguns minutos.");
   if (await db.user.findUnique({ where: { email } })) back(backTo, "Já existe uma conta com esse e-mail. Use “Já tenho conta” para entrar.");
   const user = await db.user.create({
     data: {
